@@ -1,5 +1,7 @@
 # data and model artefacts
-data/
+/data/*
+!/data/*.dvc
+!/data/.gitignore
 *.nc
 *.zarr/
 *.parquet
@@ -7,6 +9,9 @@ data/
 *.pt
 *.pth
 mlruns/
+mlartifacts/
+mlflow.db
+*.egg-info/
 
 # secrets
 .env

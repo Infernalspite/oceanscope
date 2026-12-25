@@ -1,0 +1,33 @@
+name: oceanscope
+
+services:
+  db:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_DB: oceanscope
+      POSTGRES_USER: oceanscope
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      # reachable from this machine only
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oceanscope -d oceanscope"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  processing:
+    image: oceanscope-processing
+    build: ./processing
+    profiles: ["tools"]
+    working_dir: /work
+    volumes:
+      - ../data:/work/data
+      - ../src:/work/src
+      - ../configs:/work/configs
+      - ./processing:/work/processing:ro
+
+volumes:
+  pgdata:

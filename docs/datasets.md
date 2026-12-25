@@ -1,6 +1,10 @@
 # Datasets
 
-Coverage was checked on 25 December 2026 from public catalogue metadata. **No data has been downloaded yet.** Sources marked "account" are listed and reachable, but a download is untested until accounts are set up.
+Coverage was checked on 25 December 2026 from public catalogue metadata. **Only one-day or one-file samples have been downloaded, from the open sources.** Sources that need an account are listed and their dataset names verified where possible, but downloading is untested until accounts are set up.
+
+Notes from the sample downloads:
+- INCOIS ERDDAP sends an incomplete certificate chain. Python needs the `truststore` package to verify it through the operating system.
+- On the sample day (10 May 2023) only about 5% of grid cells, land included, had a SMOS salinity value. It needs SMAP and multi-day windows beside it.
 
 ## Named in the ideation
 

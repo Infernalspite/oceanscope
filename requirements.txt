@@ -1,0 +1,52 @@
+# Direct dependencies. Exact versions are recorded in requirements.lock.
+# PyTorch is installed first, from the CUDA index (see docs/setup.md).
+# It is held at 2.14.1: PyTorch Geometric 2.8.1 does not import on 2.16.
+
+# data
+numpy
+pandas
+pyarrow
+scipy
+xarray
+netCDF4
+h5netcdf
+zarr
+dask[array]
+gsw
+argopy
+copernicusmarine
+earthaccess
+requests
+truststore
+pyyaml
+python-dotenv
+tqdm
+
+# models and analysis
+lightning
+torch-geometric
+scikit-learn
+lightgbm
+captum
+shap
+
+# tracking
+mlflow
+dvc
+
+# services
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary]
+geoalchemy2
+
+# plots
+matplotlib
+cartopy
+cmocean
+plotly
+
+# development
+pytest
+ruff

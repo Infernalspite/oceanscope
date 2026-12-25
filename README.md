@@ -8,6 +8,7 @@ An AI-powered 3D ocean intelligence platform that reconstructs subsurface temper
 
 ## Documents
 
+- [docs/setup.md](docs/setup.md): how to set up the environment
 - [build.md](build.md): phased build plan
 - [ideation-expanded.md](ideation-expanded.md): concept, scientific decisions, research questions
 - [docs/datasets.md](docs/datasets.md): every dataset, coverage and access
