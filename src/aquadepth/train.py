@@ -229,6 +229,7 @@ class GridModel(Model):
             network=None, extra_loss=None):
         self.channels = cubes.names
         self.inputs = cubes.size
+        self.settings["fitted_on"] = data.training_record(cubes, days)
         self.scale = depth_scale(cubes)
         torch.manual_seed(self.seed)
         self.network = network if network is not None else self.build(cubes.size)

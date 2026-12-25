@@ -51,8 +51,7 @@ def main() -> int:
             print(f"{model.variant} seed {seed}: {len(days)} training days, {train.size} input maps", flush=True)
             model.fit(train, days, (validation, validation.split_days("validation")),
                       log=lambda text: print(f"  {text}", flush=True))
-            notes.append(f"Seed {seed}: {len(days)} training days; inputs unavailable: "
-                         f"{', '.join(train.describe()['unavailable']) or 'none'}.")
+        notes += [f"Seed {seed}: {line}" for line in data.training_notes(model.settings.get("fitted_on"))]
         samples = evaluate.argo_samples("validation")
         name = f"{model.variant}_seed{seed}"
         models[name] = (model, model.cubes(sorted(set(samples.year))))

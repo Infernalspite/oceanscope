@@ -102,3 +102,12 @@ def test_tree_and_network_baselines_run(world, cubes):
         field = model.anomaly(cubes.validation, cubes.validation.days()[5])
         assert field.shape == (15, 12, 16)
         assert np.isfinite(field[:, 2:]).all() and np.isnan(field[:, 0]).all()
+
+
+def test_scores_say_when_the_training_period_is_incomplete(cubes):
+    days = cubes.train.split_days("train")
+    record = data.training_record(cubes.train, days)
+    assert record["days"] == len(days)
+    assert any(line.startswith("**Preliminary:**") for line in data.training_notes(record))
+    assert not any("Preliminary" in line for line in data.training_notes({**record, "days": 4018}))
+    assert "fit it again" in data.training_notes(None)[0]

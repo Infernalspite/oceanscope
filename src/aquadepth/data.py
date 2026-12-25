@@ -142,6 +142,27 @@ def training_years() -> list[int]:
     return list(range(first.year, last.year + 1))
 
 
+def training_record(cubes: "Cubes", days) -> dict:
+    """What a model was fitted on, kept with the model so that its scores can say so."""
+    return {"first": str(days[0]), "last": str(days[-1]), "days": len(days),
+            "missing": cubes.describe()["unavailable"]}
+
+
+def training_notes(record: dict | None) -> list[str]:
+    """The lines a score table carries about the fit, so that partial data cannot pass unnoticed."""
+    if not record:
+        return ["**Preliminary:** this model does not record what it was fitted on; fit it again."]
+    first, last = load_splits()["train"]
+    wanted = (last - first).days + 1
+    notes = [f"Fitted on {record['days']} training days ({record['first']} to {record['last']})."]
+    if record["days"] < 0.95 * wanted:
+        notes.append(f"**Preliminary:** only {record['days']} of the {wanted} days of the training period "
+                     f"({first} to {last}) had data.")
+    if record["missing"]:
+        notes.append(f"Inputs with no training data: {', '.join(record['missing'])}.")
+    return notes
+
+
 def _inputs_fingerprint(years: list[int]) -> str:
     parts = []
     sources = {(s, v) for c in config()["channels"].values() for s, v in c["sources"]}

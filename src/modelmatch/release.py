@@ -173,6 +173,8 @@ def score(split: str, stem: str | None = None, log=print) -> Path:
             tables[name] = table
         log(f"{name}: scored" if len(table) else f"{name}: no data for these days")
     notes = ["GLORYS assimilates Argo, so its row is a reference, not a fair competitor."]
+    released = registry.default_model()
+    notes += [f"Released model: {line}" for line in data.training_notes(released.settings.get("fitted_on"))]
     report.write(stem, f"Released models against Argo ({split})", tables, notes)
     rmse, skill = _headline(tables), _headline(tables, "skill")
     lines += [f"## Against Argo, {HEADLINE}", "", "| Model | RMSE (°C) | Skill against climatology |", "|---|---|---|"]
