@@ -37,12 +37,12 @@ Providers: `copernicus`, `inputs`, `nasa`, `mur`, `ascat`, `open`, `smos`, `inco
 
 On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, after one retry); the `mur` download was stopped and is left off (start it again only when a task needs MUR).
 
-Also started on 25 December and possibly unfinished: `scripts/prepare.py --years 2015 2016 2017 2018 2019 2020 2021 --skip-profiles`, the first stores and cubes from real data (`data/processed/`, `data/cache/`).
+The first real data is prepared: stores and daily cubes for 2015 to 2021 (`data/processed/`, `data/cache/`), with statistics from 1,903 training days (17 October 2015 to 31 December 2020; GLORYS before that is still downloading). Copernicus ocean colour is not there yet.
 
 Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
-1. When `prepare.py` has finished: `baselines.py` (CPU only), then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so. Also rerun `scripts/operate.py --once` to see a cycle end cleanly.
+1. `baselines.py`, then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so. Set `CUDA_VISIBLE_DEVICES=-1` for the baselines when the GPU is busy: the neural baseline takes it otherwise. Also run `scripts/operate.py --once` to see a cycle end cleanly.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
