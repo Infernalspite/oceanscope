@@ -9,6 +9,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { Field, Meta, Observation } from "../api";
 import { colour, type Scale } from "../color";
+import Volume from "./Volume";
 
 export interface Cut {
   latLow: number;
@@ -31,6 +32,8 @@ interface Props {
   observations: Observation[];
   currents: { u: Float32Array; v: Float32Array } | null;
   path: { lat: number; lon: number }[] | null;
+  volume: boolean;
+  drawRange: [number, number]; // part of the colour range the volume shows
   onPick: (observation: Observation) => void;
   onPoint: (lat: number, lon: number) => void;
 }
@@ -49,6 +52,7 @@ function useScene(meta: Meta, exaggeration: number, linearDepth: boolean) {
       z: (lat: number) => -((lat - south) * unit) + ((meta.lat[meta.lat.length - 1] - south) * unit) / 2,
       // a square-root axis gives the upper ocean, where the structure is, more room
       y: (depth: number) => -height * (linearDepth ? depth / deepest : Math.sqrt(depth / deepest)),
+      depthAt: (y: number) => deepest * (linearDepth ? -y / height : (y / height) ** 2),
     };
   }, [meta, exaggeration, linearDepth]);
 }
@@ -222,6 +226,15 @@ function Scene(props: Props) {
     return geometry;
   }, [currents, cut, top, scene]);
 
+  const extent = useMemo(
+    () => ({
+      x: [scene.x(meta.lon[cut.lonLow]), scene.x(meta.lon[cut.lonHigh])] as [number, number],
+      y: [scene.y(depths[levels - 1]), scene.y(depths[top])] as [number, number],
+      z: [scene.z(meta.lat[cut.latHigh]), scene.z(meta.lat[cut.latLow])] as [number, number],
+    }),
+    [cut, top, scene],
+  );
+
   const pickPoint = (event: ThreeEvent<MouseEvent>) => {
     if (event.delta > 4) return; // a drag that rotated the view, not a click
     event.stopPropagation();
@@ -238,10 +251,22 @@ function Scene(props: Props) {
 
   return (
     <group position={[0, 1.4 * props.exaggeration, 0]}>
-      <Surface geometry={lid} opacity={isotherm !== null ? 0.35 : props.opacity} onClick={pickPoint} />
-      {faces.map((geometry, k) => (
-        <Surface key={k} geometry={geometry} opacity={isotherm !== null ? 0.5 : props.opacity} />
-      ))}
+      <Surface geometry={lid} opacity={props.volume ? 0.12 : isotherm !== null ? 0.35 : props.opacity} onClick={pickPoint} />
+      {props.volume && field.shape.length === 3 && top < levels - 1 ? (
+        <Volume
+          field={field}
+          scale={scale}
+          extent={extent}
+          rows={[cut.latLow, cut.latHigh]}
+          columns={[cut.lonLow, cut.lonHigh]}
+          depthAt={scene.depthAt}
+          depths={depths}
+          opacity={props.opacity}
+          drawRange={props.drawRange}
+        />
+      ) : (
+        faces.map((geometry, k) => <Surface key={k} geometry={geometry} opacity={isotherm !== null ? 0.5 : props.opacity} />)
+      )}
       {layers.map((geometry, k) => (
         <Surface key={k} geometry={geometry} opacity={0.18} />
       ))}

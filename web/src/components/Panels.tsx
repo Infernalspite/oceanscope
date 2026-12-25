@@ -51,7 +51,27 @@ export function ProfilePanel({ profile, onClose }: { profile: Profile; onClose: 
         {profile.time.slice(0, 10)} · {profile.lat.toFixed(2)}°N {profile.lon.toFixed(2)}°E
       </p>
       <Chart data={data} layout={{ xaxis: { title: { text: "Temperature (°C)" } }, yaxis: depthAxis }} height={340} />
+      {profile.bgc && <BgcChart bgc={profile.bgc} />}
     </section>
+  );
+}
+
+const BGC = { chl: "Chlorophyll (mg/m³)", o2: "Oxygen (µmol/kg)", no3: "Nitrate (µmol/kg)" };
+
+function BgcChart({ bgc }: { bgc: NonNullable<Profile["bgc"]> }) {
+  return (
+    <>
+      {Object.entries(BGC)
+        .filter(([name]) => bgc[name]?.some((v) => v !== null))
+        .map(([name, label]) => (
+          <Chart
+            key={name}
+            data={[{ name: label, x: bgc[name], y: bgc.depths, mode: "lines+markers" as const }]}
+            layout={{ xaxis: { title: { text: label } }, yaxis: depthAxis }}
+            height={220}
+          />
+        ))}
+    </>
   );
 }
 

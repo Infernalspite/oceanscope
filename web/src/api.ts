@@ -49,6 +49,129 @@ export interface Profile {
   temperature: (number | null)[];
   salinity: (number | null)[];
   compare: Record<string, (number | null)[]>;
+  bgc?: ({ depths: number[] } & Record<string, (number | null)[]>) | null;
+}
+
+export type View = "globe" | "block" | "map";
+
+export interface TourStep {
+  title: string;
+  text: string;
+  view?: View;
+  variable?: string;
+  source?: string;
+  date?: string;
+  depth?: number;
+  camera?: [number, number, number];
+  argo?: boolean;
+}
+
+export interface Tour {
+  id: string;
+  title: string;
+  summary: string;
+  steps: TourStep[];
+}
+
+export interface Storm {
+  sid: string;
+  name: string;
+  start: string;
+  end: string;
+  max_wind_kt: number | null;
+  class: string;
+}
+
+export interface StormDetail {
+  sid: string;
+  name: string;
+  frames: { date: string; position: { lat: number; lon: number; wind_kt: number | null; class: string } | null }[];
+  track: { time: string; lat: number; lon: number; wind_kt: number | null }[];
+}
+
+export interface Impact {
+  sid: string;
+  summary: Record<string, number | null>;
+  maps: Record<string, (number | null)[]>;
+}
+
+export interface Trust {
+  date: string;
+  depths: number[];
+  interval: { centre: (number | null)[]; low: (number | null)[]; high: (number | null)[] } | null;
+  nearest_float: { platform: string; km: number; age_days: number } | null;
+  observed_share: number | null;
+  skill: { region: string; rmse: (number | null)[]; skill: (number | null)[]; floats: number[] } | null;
+}
+
+export interface Anomalies {
+  date: string;
+  source: string;
+  detector: string;
+  detectors: string[];
+  sea_cells: number;
+  status: Record<string, number>;
+  uncertainty_checked: boolean;
+  heatwave: Record<string, Record<string, number>>;
+  subsurface_warming_cells: number;
+  thermocline_shallower_cells: number;
+  thermocline_deeper_cells: number;
+  unusual_gradient_cells: number;
+  new_inversion_cells: number;
+  record_high_cells: number;
+  record_low_cells: number;
+}
+
+export interface Explanation {
+  date: string;
+  depth: number;
+  anomaly: number;
+  integrated_gradients: Record<string, number>;
+  shap: Record<string, number>;
+  window: number[];
+  map: (number | null)[];
+}
+
+export interface AreaSeries {
+  dates: string[];
+  values: (number | null)[];
+  normal: (number | null)[];
+}
+
+export interface NextFloat {
+  date: string;
+  basis: string;
+  best: { lat: number; lon: number; gain: number; uncertainty: number }[];
+  gain: (number | null)[];
+}
+
+export interface Upload {
+  id: string;
+  name: string;
+  kind: "grid" | "profiles";
+  variables: Record<string, { units: string; depth: boolean }>;
+  times?: string[];
+  depths?: number[];
+  bounds: number[];
+  added: string;
+  notes: string[];
+}
+
+export interface UploadedProfile {
+  platform: string;
+  time: string | null;
+  lat: number;
+  lon: number;
+  depths: (number | null)[];
+  values: Record<string, (number | null)[]>;
+}
+
+export interface EmbeddingPoint {
+  day: string;
+  season: string;
+  iod: string;
+  x: number;
+  y: number;
 }
 
 export interface Column {
@@ -98,6 +221,25 @@ async function check(response: Response): Promise<Response> {
 
 export async function json<T>(path: string, params: Params = {}, signal?: AbortSignal): Promise<T> {
   return (await check(await fetch(url(path, params), { signal }))).json() as Promise<T>;
+}
+
+/** Send a file as the body of a request. */
+export async function send<T>(path: string, params: Params, body: Blob): Promise<T> {
+  return (await check(await fetch(url(path, params), { method: "POST", body }))).json() as Promise<T>;
+}
+
+/** A field made from a JSON list, with nulls as missing values. */
+export function toField(values: (number | null)[], shape: number[]): Field {
+  const data = Float32Array.from(values, (v) => (v === null ? NaN : v));
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of data) {
+    if (Number.isFinite(v)) {
+      min = Math.min(min, v);
+      max = Math.max(max, v);
+    }
+  }
+  return { data, shape, min: Number.isFinite(min) ? min : 0, max: Number.isFinite(max) ? max : 1 };
 }
 
 const cache = new Map<string, Field>();

@@ -1,7 +1,8 @@
 /** Colour-bar editor: palette, range, linear or logarithmic. */
-import { gradient, PALETTES, type Scale } from "../color";
+import { CATEGORIES, gradient, paletteColour, PALETTES, type Scale } from "../color";
 
 interface Props {
+  variable: string;
   scale: Scale;
   units: string;
   auto: boolean;
@@ -9,7 +10,19 @@ interface Props {
   onAuto: () => void;
 }
 
-export default function ColorBar({ scale, units, auto, onChange, onAuto }: Props) {
+export default function ColorBar({ variable, scale, units, auto, onChange, onAuto }: Props) {
+  const names = CATEGORIES[variable];
+  if (names) {
+    return (
+      <div className="row legend">
+        {names.map((name, code) => (
+          <span key={name}>
+            <i style={{ background: `rgb(${paletteColour(scale.palette, code / (names.length - 1)).join(",")})` }} /> {name}
+          </span>
+        ))}
+      </div>
+    );
+  }
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) =>
     scale.log && scale.min > 0 ? scale.min * Math.pow(scale.max / scale.min, t) : scale.min + t * (scale.max - scale.min),
   );

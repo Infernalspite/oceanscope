@@ -2,11 +2,12 @@
  * section mode to draw a vertical section.
  */
 import { OrthographicView } from "@deck.gl/core";
-import { BitmapLayer, LineLayer, PathLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { BitmapLayer, LineLayer, PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import DeckGL from "@deck.gl/react";
 import { useMemo, useState } from "react";
 import type { Meta, Observation } from "../api";
 import { fieldImage, type Scale } from "../color";
+import type { Marker } from "./Globe";
 
 interface Props {
   meta: Meta;
@@ -18,6 +19,8 @@ interface Props {
   sectionMode: boolean;
   section: [[number, number], [number, number]] | null;
   tracks: { name: string; path: [number, number][] }[];
+  markers: Marker[];
+  opacity: number;
   onPick: (observation: Observation) => void;
   onPoint: (lat: number, lon: number) => void;
   onSection: (ends: [[number, number], [number, number]]) => void;
@@ -64,7 +67,7 @@ export default function MapView(props: Props) {
   }, [props.highlight]);
 
   const layers = [
-    new BitmapLayer({ id: "field", image, bounds, textureParameters: { minFilter: "nearest", magFilter: "nearest" } }),
+    new BitmapLayer({ id: "field", image, bounds, opacity: props.opacity, textureParameters: { minFilter: "nearest", magFilter: "nearest" } }),
     new ScatterplotLayer<[number, number]>({
       id: "flagged",
       data: flagged,
@@ -108,6 +111,26 @@ export default function MapView(props: Props) {
       getRadius: 5,
       radiusUnits: "pixels",
       pickable: true,
+    }),
+    new ScatterplotLayer<Marker>({
+      id: "markers",
+      data: props.markers,
+      getPosition: (p) => [p.lon, p.lat],
+      getFillColor: [255, 176, 0],
+      getLineColor: [0, 0, 0],
+      stroked: true,
+      lineWidthMinPixels: 2,
+      getRadius: 9,
+      radiusUnits: "pixels",
+    }),
+    new TextLayer<Marker>({
+      id: "marker-labels",
+      data: props.markers,
+      getPosition: (p) => [p.lon, p.lat],
+      getText: (p) => p.label,
+      getSize: 13,
+      getColor: [0, 0, 0],
+      getPixelOffset: [0, -18],
     }),
   ];
 

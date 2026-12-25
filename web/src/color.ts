@@ -18,7 +18,24 @@ export const PALETTES: Record<string, Stop[]> = {
   algae: [[214, 249, 207], [152, 213, 156], [86, 178, 115], [21, 141, 94], [14, 103, 77], [20, 66, 52], [17, 36, 20]],
   speed: [[255, 253, 205], [215, 207, 107], [141, 174, 48], [53, 141, 32], [11, 103, 50], [23, 66, 47], [23, 35, 19]],
   gray: [[20, 20, 20], [240, 240, 240]],
+  status: [[62, 84, 106], [230, 60, 50], [240, 200, 60], [140, 140, 140]],
+  heat: [[62, 84, 106], [255, 204, 0], [255, 105, 0], [200, 0, 0], [90, 0, 0]],
 };
+
+/** Layers whose values are classes, with the name of each. */
+export const CATEGORIES: Record<string, string[]> = {
+  events: ["normal", "event", "within the uncertainty", "poorly observed"],
+  heatwave: ["none", "moderate", "strong", "severe", "extreme"],
+};
+
+/** Red, green, blue of a palette at a position in 0..1. */
+export function paletteColour(palette: string, at: number): Stop {
+  const stops = PALETTES[palette] ?? PALETTES.viridis;
+  const t = Math.min(Math.max(at, 0), 1) * (stops.length - 1);
+  const low = Math.min(Math.floor(t), stops.length - 2);
+  const weight = t - low;
+  return [0, 1, 2].map((k) => Math.round(stops[low][k] * (1 - weight) + stops[low + 1][k] * weight)) as Stop;
+}
 
 export function position(value: number, scale: Scale): number {
   if (scale.log && scale.min > 0) {
@@ -29,11 +46,7 @@ export function position(value: number, scale: Scale): number {
 
 /** Red, green, blue in 0..255. */
 export function colour(value: number, scale: Scale): Stop {
-  const stops = PALETTES[scale.palette] ?? PALETTES.viridis;
-  const t = Math.min(Math.max(position(value, scale), 0), 1) * (stops.length - 1);
-  const low = Math.min(Math.floor(t), stops.length - 2);
-  const weight = t - low;
-  return [0, 1, 2].map((k) => Math.round(stops[low][k] * (1 - weight) + stops[low + 1][k] * weight)) as Stop;
+  return paletteColour(scale.palette, position(value, scale));
 }
 
 export function gradient(palette: string): string {
@@ -42,6 +55,8 @@ export function gradient(palette: string): string {
 }
 
 export function defaultPalette(variable: string, difference: boolean): string {
+  if (variable === "events") return "status";
+  if (variable === "heatwave") return "heat";
   if (difference || variable === "anomaly" || variable === "sea_level" || variable.startsWith("wind") || variable === "u" || variable === "v") {
     return "balance";
   }
