@@ -12,14 +12,25 @@ from collections import defaultdict
 
 from oceandata.runner import DATA, claim, run_jobs
 
-# provider -> (module, downloads run at the same time)
-PROVIDERS = {"copernicus": ("oceandata.copernicus", 2)}
+# provider -> (module, function that lists the jobs, downloads run at the same time)
+PROVIDERS = {
+    "copernicus": ("oceandata.copernicus", "jobs", 2),
+    "nasa": ("oceandata.nasa", "subset_jobs", 4),
+    "mur": ("oceandata.nasa", "mur_jobs", 6),
+    "open": ("oceandata.open_sources", "jobs", 4),
+    "ascat": ("oceandata.copernicus", "swath_jobs", 2),
+}
+
+
+def list_jobs(provider: str, only: list[str] | None = None):
+    module, function, _ = PROVIDERS[provider]
+    return getattr(importlib.import_module(module), function)(only)
 
 
 def status() -> int:
-    for provider, (module, _) in PROVIDERS.items():
+    for provider in PROVIDERS:
         counts = defaultdict(lambda: [0, 0, 0.0])
-        for job in importlib.import_module(module).jobs():
+        for job in list_jobs(provider):
             row = counts[job.source]
             row[1] += 1
             if job.done:
@@ -43,9 +54,8 @@ def main() -> int:
     if lock is None:
         print(f"A {args.provider} download is already running. See data/logs/{args.provider}.log.")
         return 2
-    module, workers = PROVIDERS[args.provider]
-    jobs = importlib.import_module(module).jobs(args.only)
-    return 1 if run_jobs(args.provider, jobs, args.workers or workers) else 0
+    jobs = list_jobs(args.provider, args.only)
+    return 1 if run_jobs(args.provider, jobs, args.workers or PROVIDERS[args.provider][2]) else 0
 
 
 if __name__ == "__main__":

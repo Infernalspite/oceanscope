@@ -26,12 +26,12 @@ def snap(coords) -> np.ndarray:
     return np.round(np.asarray(coords, dtype="float64") * 240) / 240
 
 
-def overlap(source, step: float, edges: np.ndarray, spherical: bool) -> np.ndarray:
+def overlap(source, step: float, edges: np.ndarray, spherical: bool, lattice: int | None = 240) -> np.ndarray:
     """Weight of each source cell (column) within each target cell (row).
 
     Latitude weights use the difference of sines, so they are true areas on a sphere.
     """
-    source = snap(source)
+    source = snap(source) if lattice else np.asarray(source, dtype="float64")
     low = np.maximum(source[None, :] - step / 2, edges[:-1, None])
     high = np.minimum(source[None, :] + step / 2, edges[1:, None])
     if spherical:
@@ -105,3 +105,50 @@ def to_depths(field: np.ndarray, source_depth, target_depth, axis: int = 1) -> n
         else:
             levels.append(upper * (1 - weight) + np.take(field, below, axis=axis) * weight)
     return np.stack(levels, axis=axis)
+
+
+def area_mean(field: np.ndarray, lat, lon, min_fraction: float = MIN_SEA_FRACTION,
+              lattice: int | None = 240) -> np.ndarray:
+    """Area-weighted mean of `field` (..., lat, lon) on the whole project grid.
+
+    Cells with less than `min_fraction` of their area covered by values stay missing.
+    """
+    lat_edges, lon_edges = target_edges()
+    lat, lon = np.asarray(lat, dtype="float64"), np.asarray(lon, dtype="float64")
+    steps = [float(np.median(np.abs(np.diff(c)))) for c in (lat, lon)]
+    if lattice:
+        steps = [float(snap(step)) for step in steps]
+    weight_lat = overlap(lat, steps[0], lat_edges, spherical=True, lattice=lattice)
+    weight_lon = overlap(lon, steps[1], lon_edges, spherical=False, lattice=lattice)
+    mean, area = partial_mean(field, weight_lat, weight_lon)
+    full = cell_area(lat_edges, lon_edges)
+    return np.where(area >= min_fraction * full - 1e-12, mean, np.nan).astype("float32")
+
+
+def cell_statistics(field: np.ndarray, lat, lon, lattice: int | None = 240) -> dict[str, np.ndarray]:
+    """Mean, sub-grid spread and front strength (gradient per km) of a fine field (lat, lon)."""
+    lat = np.asarray(lat, dtype="float64")
+    lon = np.asarray(lon, dtype="float64")
+    mean = area_mean(field, lat, lon, lattice=lattice)
+    square = area_mean(field.astype("float64") ** 2, lat, lon, lattice=lattice)
+    spread = np.sqrt(np.clip(square - mean.astype("float64") ** 2, 0, None))
+    km = 111.195
+    step_lat = float(np.median(np.abs(np.diff(lat))))
+    step_lon = float(np.median(np.abs(np.diff(lon))))
+    north = np.gradient(field, axis=0) / (step_lat * km)
+    east = np.gradient(field, axis=1) / (step_lon * km * np.cos(np.radians(lat))[:, None])
+    front = area_mean(np.hypot(north, east), lat, lon, lattice=lattice)
+    water = area_fraction(np.isfinite(field), lat, lon, lattice=lattice)
+    return {"mean": mean, "std": spread.astype("float32"), "front": front, "water": water}
+
+
+def area_fraction(valid: np.ndarray, lat, lon, lattice: int | None = 240) -> np.ndarray:
+    """Share of each project cell's area where `valid` is true."""
+    share = area_mean(valid.astype("float64"), lat, lon, min_fraction=0.0, lattice=lattice)
+    lat_edges, lon_edges = target_edges()
+    lat, lon = np.asarray(lat, dtype="float64"), np.asarray(lon, dtype="float64")
+    steps = [float(np.median(np.abs(np.diff(c)))) for c in (lat, lon)]
+    weight_lat = overlap(lat, steps[0], lat_edges, spherical=True, lattice=lattice)
+    weight_lon = overlap(lon, steps[1], lon_edges, spherical=False, lattice=lattice)
+    covered = np.outer(weight_lat.sum(axis=1), weight_lon.sum(axis=1)) / cell_area(lat_edges, lon_edges)
+    return np.nan_to_num(share * covered).astype("float32")

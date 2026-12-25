@@ -147,3 +147,19 @@ copernicus:
     mode: daily
     blocks: [8, 8]
     priority: 6
+
+# Fetched month by month as maps, under their own provider name ("ascat"), so they can run alongside.
+swath:
+  ascat:
+    variables: [eastward_wind, northward_wind, eastward_stress, northward_stress]
+    datasets:
+      metopa_asc: {dataset: cmems_obs-wind_glo_phy_my_l3-metopa-ascat-asc-0.25deg_P1D-i, period: [2007-01-01, 2021-11-15]}
+      metopa_des: {dataset: cmems_obs-wind_glo_phy_my_l3-metopa-ascat-des-0.25deg_P1D-i, period: [2007-01-01, 2021-11-15]}
+      metopb_asc: {dataset: cmems_obs-wind_glo_phy_my_l3-metopb-ascat-asc-0.25deg_P1D-i, period: [2019-01-01, 2026-08-31]}
+      metopb_des: {dataset: cmems_obs-wind_glo_phy_my_l3-metopb-ascat-des-0.25deg_P1D-i, period: [2019-01-01, 2026-08-31]}
+
+# fields that do not change with time
+static:
+  glorys_static:
+    dataset: cmems_mod_glo_phy_my_0.083deg_static
+    variables: [deptho, mask]

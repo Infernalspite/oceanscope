@@ -1,7 +1,7 @@
 """Download jobs for Copernicus Marine, read straight from the cloud stores."""
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
@@ -200,3 +200,57 @@ def jobs(only: list[str] | None = None) -> list[Job]:
                     )
     # newest blocks first within a priority: the training and test years are the most urgent
     return sorted(result, key=lambda j: (j.priority, -int(j.target.parent.name[:8])))
+
+
+def _months(first: date, last: date) -> list[tuple[date, date]]:
+    result, start = [], first.replace(day=1)
+    while start <= last:
+        following = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+        result.append((max(start, first), min(following - timedelta(days=1), last)))
+        start = following
+    return result
+
+
+def _subset(dataset: str, variables: list[str], path: Path, **window) -> None:
+    """The project area of a dataset, at its own resolution, straight into a file."""
+    import copernicusmarine
+
+    lat_edges, lon_edges = regrid.target_edges()
+    ds = copernicusmarine.open_dataset(
+        dataset_id=dataset, variables=variables,
+        minimum_latitude=float(lat_edges[0]), maximum_latitude=float(lat_edges[-1]),
+        minimum_longitude=float(lon_edges[0]), maximum_longitude=float(lon_edges[-1]), **window,
+    ).load()
+    if not all(ds.sizes.values()):
+        raise ValueError("the request returned no data")
+    for name in ds.variables:
+        ds[name].encoding = {}
+    ds.to_netcdf(path, engine="netcdf4", encoding={n: {"zlib": True, "complevel": 4} for n in ds.data_vars})
+
+
+def swath_jobs(only: list[str] | None = None) -> list[Job]:
+    """Satellite pass composites (ASCAT), one file per month and pass, plus the static fields."""
+    config = load_config()
+    result = []
+    for source, product in config["static"].items():
+        if only and source not in only:
+            continue
+
+        def run_static(path: Path, product=product) -> None:
+            _subset(product["dataset"], product["variables"], path)
+
+        result.append(Job(source, DATA / "raw" / source / "static.nc", run_static, 0))
+    for source, product in config["swath"].items():
+        if only and source not in only:
+            continue
+        for label, item in product["datasets"].items():
+            for first, last in _months(*item["period"]):
+
+                def run(path: Path, item=item, product=product, first=first, last=last) -> None:
+                    _subset(item["dataset"], product["variables"], path, start_datetime=f"{first}T00:00:00",
+                            end_datetime=f"{last}T23:59:59", service="arco-geo-series")
+
+                target = DATA / "raw" / source / label / f"{first:%Y%m}.nc"
+                order = 1 if 2010 <= first.year <= 2021 else 2 if first.year > 2021 else 3
+                result.append(Job(source, target, run, order))
+    return sorted(result, key=lambda j: j.priority)

@@ -1,0 +1,336 @@
+"""Download jobs for the sources that are not gridded Copernicus or NASA products.
+
+Climate indices, cyclone tracks, bathymetry, SMOS salinity, Argo and BGC-Argo floats, INCOIS products
+and the Copernicus in-situ files (CTD, gliders, XBT, bottles, moorings, drifters, ship records).
+"""
+
+import re
+import shutil
+import threading
+import time
+import warnings
+from datetime import date
+from functools import cache
+from pathlib import Path
+from urllib.parse import quote
+
+import pandas as pd
+import requests
+
+from oceandata.runner import DATA, Job
+
+AREA_LAT = (5.0, 30.0)
+AREA_LON = (45.0, 105.0)
+# observations just outside the grid still help to correct it, so floats are taken from a wider box
+WIDE_LAT = (0.0, 32.0)
+WIDE_LON = (40.0, 110.0)
+
+INDICES = {
+    "oni": ("https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt", "oni.ascii.txt"),
+    "dmi": ("https://psl.noaa.gov/gcos_wgsp/Timeseries/Data/dmi.had.long.data", "dmi.had.long.data"),
+    "ibtracs": (
+        ("https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/"
+         "v04r01/access/csv/ibtracs.NI.list.v04r01.csv"),
+        "ibtracs_north_indian.csv",
+    ),
+}
+ETOPO = "https://oceanwatch.pifsc.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s"
+SMOS = "https://coastwatch.noaa.gov/erddap/griddap/noaacwSMOSsssDaily"
+GDAC = "https://data-argo.ifremer.fr"
+INCOIS = "https://erddap.incois.gov.in/erddap"
+INCOIS_GRIDS = (
+    "incois_argo_10day_McCreary",
+    "incois_argo_10d_VAM",
+    "incois_argo_mnt_McCreary",
+    "incois_argo_mnt_VAM",
+    "incois_valueadded_products_datasets",
+    "incois_argo_sst_weekly",
+    "ascat_daily_datasets",
+    "ascat_mnt_datasets",
+    "incois_quickscat_daily_datasets",
+    "incois_quickscat_mnt_datasets",
+    "incois_tmi_3day_datasets",
+    "incois_oceansat2_datasets",
+    "IRS_chlorophyll_datasets",
+    "NOAA_AVHRR_AMSR_datasets",
+    "AMSRE_MONTHLY_GLOBAL",
+)
+INSITU = "cmems_obs-ins_glo_phybgcwav_mynrt_na_irr"
+INSITU_BATCH = 100
+
+_local = threading.local()
+
+
+def http() -> requests.Session:
+    if not hasattr(_local, "session"):
+        import truststore
+
+        # INCOIS omits an intermediate certificate; the operating system can complete the chain
+        truststore.inject_into_ssl()
+        _local.session = requests.Session()
+    return _local.session
+
+
+def save_again(url: str, path: Path, attempts: int = 5) -> None:
+    """`save` for files needed to list the jobs, where the runner's own retries do not apply."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return save(url, path)
+        except OSError:  # every requests error is an OSError
+            if attempt == attempts:
+                raise
+            time.sleep(10 * attempt)
+
+
+def save(url: str, path: Path) -> None:
+    with http().get(url, stream=True, timeout=900) as response:
+        response.raise_for_status()
+        with path.open("wb") as handle:
+            for chunk in response.iter_content(1 << 16):
+                handle.write(chunk)
+
+
+def _fetch_job(source: str, url: str, name: str, priority: int) -> Job:
+    return Job(source, DATA / "raw" / source / name, lambda path: save(url, path), priority)
+
+
+def _fresh(path: Path, days: float) -> bool:
+    return path.exists() and time.time() - path.stat().st_mtime < days * 86400
+
+
+# ------------------------------------------------------------ small single files
+def index_jobs() -> list[Job]:
+    return [_fetch_job(name, url, file, 0) for name, (url, file) in INDICES.items()]
+
+
+def bathymetry_jobs() -> list[Job]:
+    # every 4th point of the 15 arc-second grid is one arc-minute, still 15 times finer than the project
+    query = f"z[({AREA_LAT[0]}):4:({AREA_LAT[1]})][({AREA_LON[0]}):4:({AREA_LON[1]})]"
+    return [_fetch_job("bathymetry", f"{ETOPO}.nc?{quote(query)}", "etopo2022_1arcmin.nc", 0)]
+
+
+# ------------------------------------------------------------ SMOS
+def months(first: date, last: date) -> list[tuple[date, date]]:
+    result = []
+    for start in pd.date_range(first.replace(day=1), last, freq="MS"):
+        end = (start + pd.offsets.MonthEnd(1)).date()
+        result.append((max(start.date(), first), min(end, last)))
+    return result
+
+
+@cache
+def coverage(server: str, dataset: str) -> dict:
+    """Time and position range of an ERDDAP grid, and the names of its dimensions and variables."""
+    response = http().get(f"{server}/info/{dataset}/index.csv", timeout=300)
+    response.raise_for_status()
+    import io
+
+    table = pd.read_csv(io.StringIO(response.text)).fillna("")
+    attrs = {(r["Variable Name"], r["Attribute Name"]): str(r["Value"]) for _, r in table.iterrows()}
+    dims = list(table[table["Row Type"] == "dimension"]["Variable Name"])
+    names = list(table[table["Row Type"] == "variable"]["Variable Name"])
+    result = {"dims": dims, "variables": names}
+    for key in ("time_coverage_start", "time_coverage_end"):
+        result[key] = attrs.get(("NC_GLOBAL", key), "")[:10]
+    for dim in dims:
+        low_high = attrs.get((dim, "actual_range"), "")
+        if low_high:
+            result[dim] = tuple(float(v) for v in low_high.split(","))
+    return result
+
+
+def smos_jobs() -> list[Job]:
+    last = date.today()
+    jobs = []
+    for start, end in months(date(2010, 6, 1), last):
+
+        def run(path: Path, start=start, end=end) -> None:
+            info = coverage("https://coastwatch.noaa.gov/erddap", "noaacwSMOSsssDaily")
+            first = max(str(start), info["time_coverage_start"])
+            final = min(str(end), info["time_coverage_end"])
+            if first > final:
+                raise ValueError("month outside the dataset")
+            query = (
+                f"sss[({first}T00:00:00Z):({final}T23:59:59Z)][(0.0)]"
+                f"[({AREA_LAT[0]}):({AREA_LAT[1]})][({AREA_LON[0]}):({AREA_LON[1]})]"
+            )
+            save(f"{SMOS}.nc?{quote(query)}", path)
+
+        # the running month is left for the near-real-time update
+        if end < last:
+            target = DATA / "raw" / "smos" / f"{start:%Y%m}.nc"
+            jobs.append(Job("smos", target, run, 2 if start.year >= 2010 else 3))
+    return jobs
+
+
+# ------------------------------------------------------------ Argo
+def _argo_index(name: str) -> pd.DataFrame:
+    local = DATA / "catalogue" / name
+    if not _fresh(local, 7):
+        local.parent.mkdir(parents=True, exist_ok=True)
+        sample = DATA / "samples" / "argo" / name
+        if _fresh(sample, 7):
+            shutil.copyfile(sample, local)
+        else:
+            partial = local.with_suffix(".part")
+            save_again(f"{GDAC}/{name}", partial)
+            partial.replace(local)
+    return pd.read_csv(local, comment="#", compression="gzip", dtype={"date": str, "date_update": str})
+
+
+def floats_in_area(table: pd.DataFrame) -> list[str]:
+    """`dac/wmo` of every float with at least one profile inside the wider box."""
+    inside = table[table.latitude.between(*WIDE_LAT) & table.longitude.between(*WIDE_LON)]
+    parts = inside.file.str.split("/", n=2, expand=True)
+    return sorted(set(parts[0] + "/" + parts[1])) if len(inside) else []
+
+
+def argo_jobs() -> list[Job]:
+    jobs = []
+    for source, index, suffix in (
+        ("argo", "ar_index_global_prof.txt.gz", "prof"),
+        ("argo_bgc", "argo_synthetic-profile_index.txt.gz", "Sprof"),
+    ):
+        for entry in floats_in_area(_argo_index(index)):
+            wmo = entry.split("/")[1]
+            name = f"{wmo}_{suffix}.nc"
+            jobs.append(_fetch_job(source, f"{GDAC}/dac/{entry}/{name}", name, 1))
+    return jobs
+
+
+# ------------------------------------------------------------ INCOIS
+def _clamp(info: dict, dim: str, wanted: tuple) -> str:
+    low, high = info.get(dim, wanted)
+    return f"[({max(wanted[0], low)}):({min(wanted[1], high)})]"
+
+
+def incois_grid_query(info: dict, first: str, last: str) -> str:
+    """All variables of an ERDDAP grid over the project area, every level."""
+    selectors = ""
+    for dim in info["dims"]:
+        if dim == "time":
+            selectors += f"[({first}):({last})]"
+        elif dim == "latitude":
+            selectors += _clamp(info, dim, AREA_LAT)
+        elif dim == "longitude":
+            selectors += _clamp(info, dim, AREA_LON)
+        else:
+            low, high = info.get(dim, (0, 0))
+            selectors += f"[({low}):({high})]"
+    return ",".join(f"{name}{selectors}" for name in info["variables"])
+
+
+def incois_jobs() -> list[Job]:
+    jobs = []
+    for dataset in INCOIS_GRIDS:
+        try:
+            info = coverage(INCOIS, dataset)
+        except Exception as error:  # noqa: BLE001 - one missing dataset must not stop the rest
+            print(f"INCOIS {dataset}: no description ({error})")
+            continue
+        if not info["time_coverage_start"] or not {"latitude", "longitude"} <= set(info["dims"]):
+            continue
+        first, last = int(info["time_coverage_start"][:4]), int(info["time_coverage_end"][:4])
+        for year in range(first, last + 1):
+
+            def run(path: Path, dataset=dataset, info=info, year=year) -> None:
+                start = max(f"{year}-01-01", info["time_coverage_start"])
+                end = min(f"{year}-12-31", info["time_coverage_end"])
+                query = incois_grid_query(info, f"{start}T00:00:00Z", f"{end}T23:59:59Z")
+                save(f"{INCOIS}/griddap/{dataset}.nc?{quote(query)}", path)
+
+            target = DATA / "raw" / "incois" / dataset / f"{year}.nc"
+            jobs.append(Job("incois", target, run, 1))
+
+    today = date.today()
+    for year in range(2002, today.year + 1):
+        query = (
+            f"&time%3E={year}-01-01&time%3C{year + 1}-01-01"
+            f"&latitude%3E={WIDE_LAT[0]}&latitude%3C={WIDE_LAT[1]}"
+            f"&longitude%3E={WIDE_LON[0]}&longitude%3C={WIDE_LON[1]}"
+        )
+        url = f"{INCOIS}/tabledap/Indian_ARGO_Floats.csv?{query}"
+        if year <= 2025:  # the INCOIS table ends in April 2025
+            jobs.append(Job("incois", DATA / "raw" / "incois" / "indian_floats" / f"{year}.csv",
+                            lambda path, url=url: save(url, path), 1))
+    return jobs
+
+
+# ------------------------------------------------------------ Copernicus in-situ
+def insitu_index() -> pd.DataFrame:
+    """One row per history file whose box overlaps the wider area (positions are checked later)."""
+    folder = DATA / "catalogue" / "insitu_index"
+    index = folder / "index_history.txt"
+    if not _fresh(index, 30):
+        import copernicusmarine
+
+        copernicusmarine.get(dataset_id=INSITU, index_parts=True, output_directory=folder,
+                             no_directories=True, disable_progress_bar=True, overwrite=True)
+    columns = ["catalog", "file", "lat_min", "lat_max", "lon_min", "lon_max", "start", "end",
+               "provider", "updated", "mode", "parameters"]
+    table = pd.read_csv(index, comment="#", header=None, names=columns, encoding_errors="replace",
+                        low_memory=False)
+    overlaps = ((table.lat_max >= WIDE_LAT[0]) & (table.lat_min <= WIDE_LAT[1])
+                & (table.lon_max >= WIDE_LON[0]) & (table.lon_min <= WIDE_LON[1]))
+    table = table[overlaps].copy()
+    table["name"] = table.file.str.split("/").str[-1]
+    pieces = table["name"].str.split("_", expand=True)
+    table["kind"], table["platform"] = pieces[1], pieces[2]
+    # profiling floats come from the Argo centre itself; wave spectra are not used
+    return table[(table.platform != "PF") & table.kind.isin(["PR", "TS"])]
+
+
+def insitu_jobs() -> list[Job]:
+    jobs = []
+    for platform, group in insitu_index().groupby("platform"):
+        names = sorted(group["name"].unique())
+        folder = DATA / "raw" / "insitu" / platform
+        for number, start in enumerate(range(0, len(names), INSITU_BATCH)):
+            batch = names[start:start + INSITU_BATCH]
+
+            def run(path: Path, batch=batch, folder=folder) -> None:
+                import copernicusmarine
+
+                todo = [n for n in batch if not (folder / n).exists()]
+                if todo:
+                    copernicusmarine.get(
+                        dataset_id=INSITU,
+                        dataset_part="history",
+                        regex="/(" + "|".join(re.escape(n) for n in todo) + ")$",
+                        output_directory=folder,
+                        no_directories=True,
+                        overwrite=True,
+                        disable_progress_bar=True,
+                    )
+                missing = [n for n in batch if not (folder / n).exists()]
+                if missing:
+                    raise OSError(f"{len(missing)} files not received, first {missing[0]}")
+                path.write_text("\n".join(batch) + "\n", encoding="utf-8")
+
+            target = folder / f"batch_{number:03d}_{len(batch):03d}.done"
+            jobs.append(Job("insitu", target, run, 1 if platform in ("CT", "GL", "MO", "BO", "XB") else 3))
+    return jobs
+
+
+GROUPS = {
+    "indices": index_jobs,
+    "bathymetry": bathymetry_jobs,
+    "smos": smos_jobs,
+    "argo": argo_jobs,
+    "incois": incois_jobs,
+    "insitu": insitu_jobs,
+}
+
+
+def jobs(only: list[str] | None = None) -> list[Job]:
+    result = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, build in GROUPS.items():
+            if only and name not in only:
+                continue
+            try:
+                result += build()
+            except Exception as error:  # noqa: BLE001 - an unreachable portal must not stop the others
+                print(f"{name}: cannot list its files now ({type(error).__name__}: {str(error)[:200]})")
+    return sorted(result, key=lambda j: j.priority)

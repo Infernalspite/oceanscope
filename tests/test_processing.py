@@ -1,0 +1,118 @@
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import xarray as xr
+
+from oceandata import masks, open_sources, process, profiles, regrid
+from oceandata.domain import load_domain
+
+
+def write_tile(path, lat, lon, value, area):
+    time = np.array(["2021-01-01", "2021-01-02"], dtype="datetime64[ns]")
+    xr.Dataset(
+        {"thetao": (("time", "lat", "lon"), np.full((2, len(lat), len(lon)), value, "float32")),
+         "area": (("lat", "lon"), np.full((len(lat), len(lon)), area))},
+        coords={"time": time, "lat": lat, "lon": lon},
+    ).to_netcdf(path)
+
+
+def test_tiles_sharing_a_cell_are_weighted_by_their_area(tmp_path):
+    domain = load_domain()
+    lat_edges, lon_edges = regrid.target_edges()
+    full = regrid.cell_area(lat_edges, lon_edges)[0, 0]
+    write_tile(tmp_path / "a.nc", domain.lat[:1], domain.lon[:1], 20.0, 0.75 * full)
+    write_tile(tmp_path / "b.nc", domain.lat[:1], domain.lon[:1], 24.0, 0.25 * full)
+    out = process.combine_tiles([tmp_path / "a.nc", tmp_path / "b.nc"], 2021, ["thetao"])
+    assert out.sizes["time"] == 2
+    assert np.isclose(out.thetao.values[0, 0, 0], 21.0)
+    assert np.isnan(out.thetao.values[0, 1, 1])
+
+
+def test_curl_of_an_eastward_increasing_northward_stress():
+    domain = load_domain()
+    lam = np.radians(domain.lon)
+    tauy = np.tile(0.1 * lam, (domain.lat.size, 1))
+    curl = process.curl_of_stress(np.zeros_like(tauy), tauy)
+    expected = 0.1 / (process.EARTH_RADIUS * np.cos(np.radians(domain.lat)))
+    assert np.allclose(curl, expected[:, None], rtol=1e-4)
+
+
+def test_cell_statistics_of_a_uniform_field():
+    lat = np.round(5.0 + 0.05 * np.arange(20) + 0.025, 4)
+    lon = np.round(45.0 + 0.05 * np.arange(20) + 0.025, 4)
+    stats = regrid.cell_statistics(np.full((20, 20), 27.0), lat, lon)
+    assert np.allclose(stats["mean"][:4, :4], 27.0)
+    assert np.allclose(stats["std"][:4, :4], 0.0, atol=1e-4)
+    assert np.allclose(stats["water"][:4, :4], 1.0, atol=1e-5)
+    assert np.isnan(stats["mean"][10, 10])
+
+
+def test_levels_are_not_bridged_over_wide_gaps():
+    out = profiles.to_levels([5, 100, 130], [28, 20, 18], targets=(0, 5, 30, 100, 125, 150))
+    assert out[0] == 28 and out[1] == 28
+    assert np.isnan(out[2])  # 95 m between the observations
+    assert out[3] == 20
+    assert np.isclose(out[4], 18.333333)
+    assert np.isnan(out[5])  # below the deepest observation
+
+
+def test_a_shallow_target_needs_an_observation_near_the_surface():
+    assert np.isnan(profiles.to_levels([30, 40], [27, 26], targets=(0,))[0])
+    assert np.isclose(profiles.to_levels([500, 992], [11, 7], targets=(1000,))[0], 7)
+
+
+def test_profile_rows_are_checked():
+    pressure = np.arange(5.0, 515, 10)  # the last sample lies just below 500 m
+    warm = np.linspace(29, 11, pressure.size)
+    salt = np.full(pressure.size, 36.0)
+    row = profiles.record("argo", "1", 1, "2021-03-01", 15.0, 65.0, "D", pressure, warm, salt)
+    assert row["region"] == "arabian_sea"
+    assert 10.5 < row["t500"] < 12
+    assert row["t500"] < np.interp(500, pressure, warm)  # potential temperature is lower at depth
+    stuck = profiles.record("argo", "1", 2, "2021-03-02", 15.0, 65.0, "A", pressure,
+                            np.full(pressure.size, 28.8), salt)
+    assert stuck is None
+    pacific = profiles.record("argo", "1", 3, "2021-03-02", 10.0, 102.0, "D", pressure, warm, salt)
+    assert pacific is None
+
+
+def test_impossible_values_are_dropped():
+    keep = profiles.plausible(np.array([10.0, 700.0, 700.0]), np.array([29.0, 28.0, 10.0]))
+    assert keep.tolist() == [True, False, True]
+
+
+def test_scoring_floats_are_a_fixed_part_of_all_floats():
+    names = [str(2900000 + k) for k in range(1000)]
+    share = np.mean([profiles.scoring_float(n) for n in names])
+    assert 0.15 < share < 0.25
+    assert profiles.scoring_float("2902277") == profiles.scoring_float("2902277")
+
+
+def test_loading_prefers_argo_over_the_incois_copy(tmp_path):
+    base = {"platform": "1", "cycle": 1, "lat": 10.0, "lon": 70.0}
+    pd.DataFrame([{**base, "source": "argo", "time": pd.Timestamp("2021-01-01 00:00:10")}]).to_parquet(
+        tmp_path / "argo.parquet")
+    pd.DataFrame([{**base, "source": "incois_floats", "time": pd.Timestamp("2021-01-01")}]).to_parquet(
+        tmp_path / "incois_floats.parquet")
+    table = profiles.load_profiles(("argo", "incois_floats"), folder=tmp_path)
+    assert table.source.tolist() == ["argo"]
+
+
+def test_regions():
+    name = lambda lat, lon: masks.REGIONS[int(masks.region_of(lat, lon))]
+    assert name(19, 70) == "arabian_sea"
+    assert name(15, 88) == "bay_of_bengal"
+    assert name(10, 96) == "andaman_sea"
+    assert name(27, 51) == "persian_gulf"
+    assert name(10, 101) == "pacific"
+    assert name(6, 100) == "andaman_sea"  # Strait of Malacca
+
+
+def test_months_and_area_floats():
+    spans = open_sources.months(date(2010, 6, 1), date(2010, 8, 15))
+    assert spans[0] == (date(2010, 6, 1), date(2010, 6, 30))
+    assert spans[-1] == (date(2010, 8, 1), date(2010, 8, 15))
+    table = pd.DataFrame({"file": ["a/1/profiles/x.nc", "a/1/profiles/y.nc", "a/2/profiles/z.nc"],
+                          "latitude": [10.0, -40.0, -40.0], "longitude": [70.0, 70.0, 70.0]})
+    assert open_sources.floats_in_area(table) == ["a/1"]
