@@ -119,6 +119,7 @@ def world(tmp_path_factory):
     from oceananomaly import baseline as normal
     from oceananomaly import evaluate as events
     from oceandata import indices, masks, process, profiles
+    from oceantime import check, cyclones, derived, design, download, fisheries, history, products, reports
 
     root = tmp_path_factory.mktemp("ocean")
     fields = {year: synthetic_year(year) for year in YEARS}
@@ -141,11 +142,12 @@ def world(tmp_path_factory):
     patch.setattr(report, "REPORTS", root / "reports")
     patch.setattr(data, "training_years", lambda: [2010, 2011])
     modules = (data, baselines, evaluate, metrics, masks, nets, train, finetune, correction, experiment2,
-               uncertainty, attribution, consistency, normal, detectors, structure, events, series)
+               uncertainty, attribution, consistency, normal, detectors, structure, events, series,
+               check, cyclones, design, derived, download, fisheries, history, products, reports)
     for module in modules:
         patch.setattr(module, "load_domain", small_domain, raising=False)
     for module in (data, baselines, evaluate, train, correction, uncertainty, explorer, normal, detectors,
-                   structure, analysis):
+                   structure, analysis, cyclones, design, fisheries, history, products, reports):
         patch.setattr(module, "seafloor_mask", small_water)
     patch.setattr(masks, "seafloor_mask", small_water)
     months = pd.date_range("2009-01-15", "2023-12-15", freq="MS") + pd.Timedelta(days=14)

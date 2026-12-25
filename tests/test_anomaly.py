@@ -59,8 +59,7 @@ def test_derived_quantities():
     shallow = temperature.copy()
     shallow[depths > 200] = np.nan
     assert np.isnan(derived.heat_content(shallow)[0, 0]) and derived.heat_content(temperature)[0, 0] > 0
-    mixed = derived.mixed_layer_depth(temperature, np.full(temperature.shape, 35.0), np.array([15.0]),
-                                      np.array([65.0]))
+    mixed = derived.mixed_layer_depth(temperature, np.full(temperature.shape, 35.0), 15.0, 65.0)
     assert 10 < mixed[0, 0] < 14
 
 

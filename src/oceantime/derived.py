@@ -76,18 +76,20 @@ def isothermal_layer_depth(temperature: np.ndarray, drop: float = 0.2) -> np.nda
     return crossing_depth(temperature, temperature[ten] - drop, depths, start=ten)
 
 
-def potential_density(temperature: np.ndarray, salinity: np.ndarray, lat: np.ndarray,
-                      lon: np.ndarray) -> np.ndarray:
-    """Sigma-0 from potential temperature and practical salinity on (depth, lat, lon)."""
-    depths = _depths(temperature)[:, None, None]
-    lat_map, lon_map = np.meshgrid(lat, lon, indexing="ij")
-    pressure = gsw.p_from_z(-depths, lat_map[None])
-    absolute = gsw.SA_from_SP(salinity, pressure, lon_map[None], lat_map[None])
+def potential_density(temperature: np.ndarray, salinity: np.ndarray, lat, lon) -> np.ndarray:
+    """Sigma-0 from potential temperature and practical salinity.
+
+    `lat` and `lon` broadcast to the shape of one level: maps for a field, one value per profile.
+    """
+    depths = _depths(temperature).reshape(-1, *[1] * (temperature.ndim - 1))
+    lat = np.broadcast_to(lat, temperature.shape[1:])
+    lon = np.broadcast_to(lon, temperature.shape[1:])
+    pressure = gsw.p_from_z(-depths, lat[None])
+    absolute = gsw.SA_from_SP(salinity, pressure, lon[None], lat[None])
     return gsw.sigma0(absolute, gsw.CT_from_pt(absolute, temperature))
 
 
-def mixed_layer_depth(temperature: np.ndarray, salinity: np.ndarray, lat: np.ndarray, lon: np.ndarray,
-                      step: float = 0.03) -> np.ndarray:
+def mixed_layer_depth(temperature: np.ndarray, salinity: np.ndarray, lat, lon, step: float = 0.03) -> np.ndarray:
     """Depth at which density is `step` kg/m3 above its value at 10 m (de Boyer Montegut)."""
     depths = _depths(temperature)
     ten = list(depths).index(10.0)
