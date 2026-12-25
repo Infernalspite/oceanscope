@@ -269,4 +269,4 @@ class GridModel(Model):
 
     def cubes(self, years: list[int]) -> data.Cubes:
         """Samples shaped the way this model was trained."""
-        return data.Cubes(years, self.channels, tuple(self.settings["lags"]))
+        return data.Cubes(years, self.channels, tuple(self.settings["lags"]), self.settings.get("target"))

@@ -164,12 +164,12 @@ def smos_jobs() -> list[Job]:
 
 
 # ------------------------------------------------------------ Argo
-def _argo_index(name: str) -> pd.DataFrame:
+def _argo_index(name: str, max_age_days: float = 7) -> pd.DataFrame:
     local = DATA / "catalogue" / name
-    if not _fresh(local, 7):
+    if not _fresh(local, max_age_days):
         local.parent.mkdir(parents=True, exist_ok=True)
         sample = DATA / "samples" / "argo" / name
-        if _fresh(sample, 7):
+        if _fresh(sample, max_age_days):
             shutil.copyfile(sample, local)
         else:
             partial = local.with_suffix(".part")

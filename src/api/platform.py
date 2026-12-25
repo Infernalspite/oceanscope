@@ -10,7 +10,7 @@ from fastapi.responses import Response
 
 from api import uploads
 from api.fields import BY_KEY, Fields, cell, great_circle_km
-from aquadepth import correction, data
+from aquadepth import continuous, correction, data
 from oceananomaly import gating, heatwaves
 from oceandata import db, profiles
 from oceandata.domain import load_domain
@@ -282,6 +282,31 @@ def router(fields: Fields) -> APIRouter:
             return uploads.profiles_of(upload_id)
         except KeyError as error:
             raise HTTPException(404, str(error)) from None
+
+    # ------------------------------------------------------------ continuous depth
+    def decoder():
+        if cache.get("decoder") is None:
+            cache["decoder"] = continuous.Continuous.load()
+        if cache["decoder"] is None:
+            raise HTTPException(404, "the continuous-depth decoder has not been trained")
+        return cache["decoder"]
+
+    @routes.get("/api/continuous")
+    def any_depth(date: str, lat: float, lon: float, step: int = Query(5, ge=1, le=100)):
+        """The column at one position at any spacing, from the surface to the sea floor."""
+        day, (i, j) = parse_day(date), position(lat, lon)
+        model = decoder()
+        levels = load_domain().depths_m
+        deepest = max(z for k, z in enumerate(levels) if seafloor_mask()[k, i, j])
+        depths = np.arange(0, deepest + 1, step)
+        try:
+            cubes = model.backbone.cubes([int(str(day)[:4])])
+        except RuntimeError as error:
+            raise HTTPException(404, str(error)) from None
+        if day not in cubes.days(require_target=False):
+            raise HTTPException(404, f"no inputs on {day}")
+        values = model.temperature(cubes, day, depths, (i, j))[:, i, j]
+        return {"date": str(day), "depths": depths.tolist(), "temperature": numbers(values), "notice": NOTICE}
 
     # ------------------------------------------------------------ outreach
     @routes.get("/api/tours")

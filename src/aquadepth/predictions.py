@@ -19,6 +19,12 @@ def stamp(model, year: int) -> str:
     state = f"{weights.stat().st_mtime_ns}-{weights.stat().st_size}" if weights.exists() else "unsaved"
     meta = data.CACHE / f"year_{year}.json"
     state += meta.read_text(encoding="utf-8") if meta.exists() else ""
+    quantity = getattr(model, "settings", {}).get("target")
+    if quantity:  # its own climatology is part of what the field is made from
+        from aquadepth import targets
+
+        path = targets.stats_path(quantity)
+        state += str(path.stat().st_mtime_ns) if path.exists() else ""
     return hashlib.sha256(state.encode()).hexdigest()[:10]
 
 

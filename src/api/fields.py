@@ -68,7 +68,10 @@ UNITS = {"tchp": "kJ/cm²", "ohc300": "GJ/m²"}
 for _source, _name in (("aquadepth", "AquaDepth"), ("glorys", "GLORYS12"), ("climatology", "climatology")):
     LAYERS += [_layer(key, _source, f"{label} ({_name})", UNITS.get(key, "m"), depth=False)
                for key, label in DERIVED.items() if key != "mld" or _source == "glorys"]
-LAYERS += [_layer("uncertainty", "aquadepth", "Half-width of the 90% interval", "°C")]
+LAYERS += [_layer("uncertainty", "aquadepth", "Half-width of the 90% interval", "°C"),
+           _layer("salinity", "aquadepth", "AquaDepth salinity", "psu"),
+           _layer("chlorophyll", "aquadepth", "AquaDepth chlorophyll", "mg/m³")]
+EXTENSIONS = ("salinity", "chlorophyll")  # reconstructed by their own models once trained
 for _source, _name in (("aquadepth", "AquaDepth"), ("glorys", "GLORYS12")):
     LAYERS += [_layer("events", _source, f"Unusual conditions ({_name})", "status", depth=False),
                _layer("heatwave", _source, f"Marine heatwave category ({_name})", "category")]
@@ -84,6 +87,7 @@ class Fields:
         self._keep = keep
         self._lock = threading.Lock()
         self._model = None
+        self._extensions: dict = {}
         self._analysis = None
         self._calibrated = None
         self.providers: dict = {}  # extra (variable, source) -> function(day), added by plug-ins
@@ -108,6 +112,8 @@ class Fields:
         if variable in DERIVED:
             days = self.days("temperature", source)
             return days if variable != "mld" else days[np.isin(days, self._store_days("glorys_so"))]
+        if variable in EXTENSIONS and source == "aquadepth":
+            return self.days("temperature", source) if self.extension(variable) is not None else nothing
         if variable == "uncertainty":
             return self.days("temperature", source) if self.calibrated() is not None else nothing
         if variable in ("events", "heatwave"):
@@ -147,6 +153,14 @@ class Fields:
 
             self._model = registry.default_model()
         return self._model
+
+    def extension(self, name: str):
+        """The trained salinity or chlorophyll model, or None."""
+        from aquadepth import extensions
+
+        if self._extensions.get(name) is None:
+            self._extensions[name] = extensions.load(name)
+        return self._extensions[name]
 
     def analysis(self):
         """The fitted anomaly detectors, or None before scripts/anomaly.py has run."""
@@ -251,6 +265,14 @@ class Fields:
         if (variable, source) in self.providers:
             return self.providers[(variable, source)](day)
         layer = BY_KEY[(variable, source)]
+        if variable in EXTENSIONS and source == "aquadepth":
+            from aquadepth import predictions
+
+            model = self.extension(variable)
+            found = None if model is None else predictions.temperature(model, day)
+            if found is not None and variable == "chlorophyll":
+                found = (10.0**found).astype("float32")
+            return found
         if variable in DERIVED or variable in ("uncertainty", "events", "heatwave"):
             return self._computed(variable, source, day)
         if variable == "anomaly":

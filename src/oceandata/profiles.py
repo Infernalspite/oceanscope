@@ -347,6 +347,8 @@ def _collect(name: str, files: list[Path], reader, folder: Path = PROFILES) -> i
         print(f"  {name}: {broken} of {len(files)} files could not be read", flush=True)
     if len(table):
         folder.mkdir(parents=True, exist_ok=True)
+        if {"platform", "cycle"} <= set(table.columns):
+            table = table.drop_duplicates(subset=["platform", "cycle", "time"], keep="first")
         table = table.sort_values("time").reset_index(drop=True)
         table.to_parquet(folder / f"{name}.parquet", index=False)
     return len(table)
@@ -356,7 +358,9 @@ def build_tables() -> dict[str, int]:
     """Rebuild every profile and surface table from the downloaded files."""
     raw = DATA / "raw"
     counts = {
-        "argo": _collect("argo", sorted(raw.glob("argo/*_prof.nc")), argo_file),
+        # the whole-float files first: their delayed-mode values win over the single recent profiles
+        "argo": _collect("argo", sorted(raw.glob("argo/*_prof.nc")) + sorted(raw.glob("argo_recent/*.nc")),
+                         argo_file),
         "bgc": _collect("bgc", sorted(raw.glob("argo_bgc/*_Sprof.nc")), bgc_file),
         "incois_floats": _collect("incois_floats", sorted(raw.glob("incois/indian_floats/*.csv")), incois_csv),
     }

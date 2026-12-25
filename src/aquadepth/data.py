@@ -310,7 +310,9 @@ class Cubes:
     One input array has, for every lag, the chosen channels and their masks, then the context maps.
     """
 
-    def __init__(self, years: list[int], channels: list[str] | None = None, lags: tuple = (0,)):
+    def __init__(self, years: list[int], channels: list[str] | None = None, lags: tuple = (0,),
+                 target: str | None = None):
+        self.quantity = target or "temperature"
         self.names = channels or channel_names()
         self.index = [channel_names().index(n) for n in self.names]
         self.lags = tuple(lags)
@@ -325,11 +327,28 @@ class Cubes:
             self.inputs_of[year] = np.load(paths["inputs"], mmap_mode="r")
             self.masks_of[year] = np.load(paths["masks"], mmap_mode="r")
             self.target_of[year] = np.load(paths["target"], mmap_mode="r")
+        if self.quantity != "temperature":
+            self._use_quantity(paths["target"])
         self.requested = set(years)
         self.static = self._static()
         first, last = str(training_years()[0]), str(training_years()[-1])
         self.index_series = [(series, series[first:last].mean(), series[first:last].std() or 1.0)
                              for series in (indices.oni(), indices.dmi())]
+
+    def _use_quantity(self, like: Path) -> None:
+        """Swap the temperature target and its statistics for those of another quantity."""
+        from aquadepth import targets
+
+        own = targets.statistics(self.quantity)
+        meta = dict(self.stats["meta"])
+        meta["years"] = meta["years"] | {"target": targets.fitted_years(self.quantity)}
+        self.stats = dict(self.stats) | {"target_cycle": own["cycle"], "target_std": own["std"], "meta": meta}
+        shape = np.load(like, mmap_mode="r").shape
+        for year in self.years:
+            path = targets.cube_path(self.quantity, year)
+            # a year without the quantity can still be estimated, it just has nothing to learn from
+            self.target_of[year] = (np.load(path, mmap_mode="r") if path.exists()
+                                    else np.broadcast_to(np.float16(np.nan), (len(year_days(year)), *shape[1:])))
 
     # -- days --
     def days(self, require_target: bool = True) -> np.ndarray:

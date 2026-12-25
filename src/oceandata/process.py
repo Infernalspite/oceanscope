@@ -16,7 +16,7 @@ import numpy as np
 import xarray as xr
 from zarr.codecs import BloscCodec
 
-from oceandata import regrid
+from oceandata import recent, regrid
 from oceandata.domain import load_domain
 from oceandata.masks import inside_north_indian
 from oceandata.runner import DATA
@@ -351,6 +351,8 @@ def inputs_of(source: str, year: int) -> tuple[list, str]:
         flat = found
     else:
         found = complete_blocks(source, year)
+        if source in recent.COPERNICUS:  # single recent days, each a block of one tile
+            found = found + [[path] for path in recent.files(source, year, DATA)]
         flat = [p for block in found for p in block]
     if not flat:
         return [], ""

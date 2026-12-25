@@ -48,6 +48,10 @@ windows:
   dmi: "monthly mean, interpolated to days"
 
 target: {source: glorys_thetao, variable: thetao}
+# further quantities reconstructed by the same network (Phase 12); chlorophyll is learnt as log10
+targets:
+  salinity: {source: glorys_so, variable: so}
+  chlorophyll: {source: bgc_chl, variable: chl, log10: true}
 # annual and two higher harmonics; a cell needs this many training days to get its own fit
 climatology: {harmonics: 3, min_samples: 90}
 

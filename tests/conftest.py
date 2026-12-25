@@ -111,7 +111,19 @@ def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def world(tmp_path_factory):
     """The synthetic ocean, with the project modules pointed at it for the whole test session."""
-    from aquadepth import baselines, correction, data, finetune, nets, predictions, train, uncertainty
+    from aquadepth import (
+        baselines,
+        continuous,
+        correction,
+        data,
+        extensions,
+        finetune,
+        nets,
+        predictions,
+        targets,
+        train,
+        uncertainty,
+    )
     from explain import attribution, consistency
     from explain import embedding as explorer
     from modelmatch import evaluate, experiment2, metrics, report
@@ -143,11 +155,12 @@ def world(tmp_path_factory):
     patch.setattr(data, "training_years", lambda: [2010, 2011])
     modules = (data, baselines, evaluate, metrics, masks, nets, train, finetune, correction, experiment2,
                uncertainty, attribution, consistency, normal, detectors, structure, events, series,
-               check, cyclones, design, derived, download, fisheries, history, products, reports)
+               check, cyclones, design, derived, download, fisheries, history, products, reports,
+               targets, continuous, extensions)
     for module in modules:
         patch.setattr(module, "load_domain", small_domain, raising=False)
     for module in (data, baselines, evaluate, train, correction, uncertainty, explorer, normal, detectors,
-                   structure, analysis, cyclones, design, fisheries, history, products, reports):
+                   structure, analysis, cyclones, design, fisheries, history, products, reports, targets, continuous):
         patch.setattr(module, "seafloor_mask", small_water)
     patch.setattr(masks, "seafloor_mask", small_water)
     months = pd.date_range("2009-01-15", "2023-12-15", freq="MS") + pd.Timedelta(days=14)
