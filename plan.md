@@ -9,7 +9,13 @@ Detail: [ideation-expanded.md](ideation-expanded.md) (reasoning), [docs/datasets
 **Read this first in a new session.**
 
 ### Built
-Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and no model has been trained on real data.
+Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and no model has been trained on real data. `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
+
+Checked on 25 December:
+- Whole test suite, twice. On a fresh clone: 114 passed, 1 failed, 2 skipped, 2 `services` tests left out. In the project, where real data is present: 118 passed, 3 failed. All the failures were the test setup's fake ocean leaking into other tests, now fixed in `tests/conftest.py`; a full rerun was started after the fix.
+- The first real stores (`data/processed/`) pass the grid and plausibility checks in `tests/test_data.py`.
+- The data service and its map output (WMS) work on real GLORYS data for 2022.
+- The viewer's response types match what the service sends (compared by reading, not compiling).
 
 Not yet built or checked:
 - The web viewer (`web/`) has never been compiled or run: Node.js is not installed.
@@ -28,14 +34,21 @@ Downloads, in the background, all resumable (a second copy of a provider refuses
 
 Providers: `copernicus`, `inputs`, `nasa`, `mur`, `ascat`, `open`, `smos`, `incois`. Keep the laptop plugged in; ask Claude to keep it awake during long downloads. What is on disk: `reports/provenance.md`.
 
+On 25 December: `inputs` finished (223 files); `smos` ended with four months of 2021 refused by the NOAA server and a retry was started; the `mur` download was stopped and is left off (start it again only when a task needs MUR).
+
+Also started on 25 December and possibly unfinished:
+- `scripts/prepare.py --years 2015 2016 2017 2018 2019 2020 2021 --skip-profiles`: the first stores and cubes from real data (`data/processed/`, `data/cache/`).
+- `scripts/operate.py --once --days 2`: one real operating cycle (`data/logs/operate.log`, `reports/operations/status.json`).
+
 ### Next, in order
-1. When GLORYS, OSTIA and DUACS are complete for a few training years plus 2021: `scripts/prepare.py`, `baselines.py`, `train.py cnn`. This is the first test of the pipeline on real data.
+1. When `prepare.py` has finished: `baselines.py` (CPU only), then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
 
 ### Needs the owner
-- **Node.js LTS** (`winget install OpenJS.NodeJS.LTS`), for the viewer.
+- **Permission to install Node.js LTS** (`winget install OpenJS.NodeJS.LTS`) and the viewer's npm packages.
+- **Permission to pull the Docker base images** (`node:24-slim`, `python:3.12-slim`), to build the container.
 - **An LLM API key** in `.env` (`ANTHROPIC_API_KEY`), for the assistant.
 - **Faster data or more compute**, if weeks of downloading is too slow: a cloud machine with a GPU.
 - Optional: INCOIS OMNI moored-buoy data needs a formal request to INCOIS (RAMA moorings are open and are used).
