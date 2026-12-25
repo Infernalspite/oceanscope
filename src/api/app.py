@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from api import observations
+from api import explanations, observations
 from api.fields import BY_KEY, Fields, cell, great_circle_km
 from oceandata.domain import load_domain
 from oceandata.masks import DEMONSTRATION, REGIONS, region_grid, seafloor_mask
@@ -171,6 +171,47 @@ def create_app(fields: Fields | None = None) -> FastAPI:
                     found["compare"][source] = numbers(values[:, where[0], where[1]])
         found["bgc"] = insitu.bgc(platform, cycle)
         return found
+
+    def asked(lat: float, lon: float, date: str):
+        day, where = parse_day(date), cell(lat, lon)
+        if where is None:
+            raise HTTPException(404, "outside the project area")
+        model = fields.model()
+        if model is None:
+            raise HTTPException(404, "no trained model yet")
+        return model, day, where
+
+    @app.get("/api/explain")
+    def explain(lat: float, lon: float, date: str, depth: int):
+        """Which inputs made the estimate at one point and depth what it is."""
+        model, day, (i, j) = asked(lat, lon, date)
+        levels = load_domain().depths_m
+        if depth not in levels:
+            raise HTTPException(422, f"depth must be one of {levels}")
+        if not seafloor_mask()[levels.index(depth), i, j]:
+            raise HTTPException(404, "no water at that point and depth")
+        try:
+            found = explanations.point(model, day, i, j, levels.index(depth))
+        except RuntimeError as error:
+            raise HTTPException(404, f"cannot explain {day}: {error}") from None
+        return {"date": str(day), "depth": depth, "anomaly": round(found["anomaly"], 3),
+                "integrated_gradients": found["integrated_gradients"], "shap": found["shap"],
+                "window": found["window"], "map": numbers(found["map"]),
+                "completeness_error": round(found["completeness_error"], 4)}
+
+    @app.get("/api/attention")
+    def attention(lat: float, lon: float, date: str):
+        model, day, (i, j) = asked(lat, lon, date)
+        try:
+            found = explanations.looked_at(model, day, i, j)
+        except RuntimeError as error:
+            raise HTTPException(404, f"no inputs for {day}: {error}") from None
+        return {"date": str(day), "floats": found["floats"],
+                "basin": None if found["basin"] is None else numbers(found["basin"])}
+
+    @app.get("/api/embedding")
+    def embedding():
+        return explanations.embedding_points()
 
     web = ROOT / "web" / "dist"
     if web.exists():
