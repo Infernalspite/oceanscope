@@ -1,4 +1,4 @@
-# Fixed before any training. See build.md, "Evaluation protocol".
+# Fixed before any training. See plan.md, "Evaluation protocol".
 gap_days: 30
 gap_applies_to: [validation, calibration, test]
 splits:

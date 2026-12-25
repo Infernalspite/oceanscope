@@ -1,0 +1,149 @@
+# What is downloaded from Copernicus Marine.
+#
+# mode:
+#   grid    model fields, converted in memory to the 0.25 degree grid (and the 15 depths)
+#   native  satellite fields, kept at their own resolution over the project area
+#   daily   hourly fields, kept as daily means at their own resolution
+#
+# priority: lower runs first. Years from `core_from` onwards run before older years.
+# blocks: storage blocks per tile (latitude, longitude). Larger tiles mean fewer files.
+
+core_from: 2010-01-01
+
+copernicus:
+  glorys_thetao:
+    dataset: cmems_mod_glo_phy_my_0.083deg_P1D-m
+    variables: [thetao]
+    period: [1993-01-01, 2026-11-24]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [3, 3]
+    priority: 1
+  ostia:
+    dataset: METOFFICE-GLO-SST-L4-REP-OBS-SST
+    variables: [analysed_sst, analysis_error]
+    period: [1993-01-01, 2026-06-30]
+    mode: native
+    blocks: [10, 10]
+    priority: 2
+  duacs:
+    dataset: cmems_obs-sl_glo_phy-ssh_my_allsat-l4-duacs-0.125deg_P1D
+    variables: [sla, adt, ugos, vgos]
+    period: [1993-01-01, 2026-05-15]
+    mode: native
+    blocks: [4, 8]
+    priority: 2
+  sss_multiobs:
+    dataset: cmems_obs-mob_glo_phy-sss_my_multi_P1D-m
+    variables: [sos]
+    period: [1993-01-01, 2025-06-15]
+    mode: native
+    blocks: [4, 4]
+    priority: 3
+  wind_l4:
+    dataset: cmems_obs-wind_glo_phy_my_l4_0.125deg_PT1H
+    variables: [eastward_wind, northward_wind]
+    period: [2007-01-11, 2026-08-21]
+    mode: daily
+    blocks: [8, 8]
+    priority: 3
+  ocean_colour:
+    dataset: cmems_obs-oc_glo_bgc-plankton_my_l4-gapfree-multi-4km_P1D
+    variables: [CHL]
+    period: [1997-09-06, 2026-12-17]
+    mode: native
+    blocks: [10, 10]
+    priority: 4
+  glorys_so:
+    dataset: cmems_mod_glo_phy_my_0.083deg_P1D-m
+    variables: [so]
+    period: [1993-01-01, 2026-11-24]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [3, 3]
+    priority: 4
+  glorys_uo:
+    dataset: cmems_mod_glo_phy_my_0.083deg_P1D-m
+    variables: [uo]
+    period: [1993-01-01, 2026-11-24]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [3, 3]
+    priority: 5
+  glorys_vo:
+    dataset: cmems_mod_glo_phy_my_0.083deg_P1D-m
+    variables: [vo]
+    period: [1993-01-01, 2026-11-24]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [3, 3]
+    priority: 5
+  glorys_surface:
+    dataset: cmems_mod_glo_phy_my_0.083deg_P1D-m
+    variables: [zos, mlotst]
+    period: [1993-01-01, 2026-11-24]
+    mode: grid
+    blocks: [3, 3]
+    priority: 5
+  bgc_chl:
+    dataset: cmems_mod_glo_bgc_my_0.25deg_P1D-m
+    variables: [chl]
+    period: [1993-01-01, 2026-10-31]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [1, 1]
+    priority: 6
+  bgc_o2:
+    dataset: cmems_mod_glo_bgc_my_0.25deg_P1D-m
+    variables: [o2]
+    period: [1993-01-01, 2026-10-31]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [1, 1]
+    priority: 7
+  bgc_no3:
+    dataset: cmems_mod_glo_bgc_my_0.25deg_P1D-m
+    variables: [no3]
+    period: [1993-01-01, 2026-10-31]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [1, 1]
+    priority: 7
+  armor3d_to:
+    dataset: cmems_obs-mob_glo_phy_my_0.125deg_P1D-m
+    variables: [to]
+    period: [1993-01-01, 2025-06-30]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [2, 1]
+    priority: 6
+  armor3d_so:
+    dataset: cmems_obs-mob_glo_phy_my_0.125deg_P1D-m
+    variables: [so]
+    period: [1993-01-01, 2025-06-30]
+    mode: grid
+    depth: [0, 1100]
+    blocks: [2, 1]
+    priority: 7
+  # near-real-time feeds, from the point where the long records end
+  duacs_nrt:
+    dataset: cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D
+    variables: [sla, adt, ugos, vgos]
+    period: [2026-01-01, 2026-12-24]
+    mode: native
+    blocks: [4, 8]
+    priority: 6
+  ostia_nrt:
+    dataset: METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2
+    variables: [analysed_sst, analysis_error]
+    period: [2026-01-01, 2026-12-23]
+    mode: native
+    blocks: [10, 10]
+    priority: 6
+  wind_nrt:
+    dataset: cmems_obs-wind_glo_phy_nrt_l4_0.125deg_PT1H
+    variables: [eastward_wind, northward_wind]
+    period: [2026-01-01, 2026-12-23]
+    mode: daily
+    blocks: [8, 8]
+    priority: 6

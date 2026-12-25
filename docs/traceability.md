@@ -1,6 +1,6 @@
 # Traceability: ideation to build phases
 
-Every item in the merged concept, and where it is built. Phase numbers refer to [build.md](../build.md).
+Every item in the merged concept, and where it is built. Phase numbers refer to [plan.md](../plan.md).
 
 ## Platform goals (ideation §1–2)
 

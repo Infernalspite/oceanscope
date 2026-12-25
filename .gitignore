@@ -35,3 +35,6 @@ web/dist/
 .urs_cookies
 _netrc
 .netrc
+
+# personal Claude Code settings for this folder
+.claude/settings.local.json

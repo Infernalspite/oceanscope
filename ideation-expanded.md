@@ -1,6 +1,6 @@
 # OceanScope + AquaDepth: Expanded Ideation
 
-*Written 25 December 2026. This extends the merged concept. The build order is in [build.md](build.md).*
+*Written 25 December 2026. This extends the merged concept. The build order is in [plan.md](plan.md).*
 
 ## 1. Three things to know first
 
