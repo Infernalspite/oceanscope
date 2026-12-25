@@ -1,0 +1,65 @@
+# Model inputs, target and training settings. Splits live in splits.yaml.
+
+# Each surface channel takes the first source in its list that has the day.
+# anomaly: subtract the daily climatology fitted on the training years.
+channels:
+  sst:        {sources: [[ostia, sst], [ostia_nrt, sst]], anomaly: true}
+  sst_mur:    {sources: [[mur, sst]], anomaly: true}
+  sst_front:  {sources: [[mur, sst_front]]}
+  sst_spread: {sources: [[mur, sst_std]]}
+  sss_smos:   {sources: [[smos, sss]], anomaly: true}
+  sss_smap:   {sources: [[smap, sss]], anomaly: true}
+  sla:        {sources: [[duacs, sla], [duacs_nrt, sla]], anomaly: true}
+  ugos:       {sources: [[duacs, ugos], [duacs_nrt, ugos]], anomaly: true}
+  vgos:       {sources: [[duacs, vgos], [duacs_nrt, vgos]], anomaly: true}
+  cur_u:      {sources: [[oscar, u], [oscar_interim, u], [oscar_nrt, u]], anomaly: true}
+  cur_v:      {sources: [[oscar, v], [oscar_interim, v], [oscar_nrt, v]], anomaly: true}
+  wind_u:     {sources: [[ccmp, u10], [wind_l4, u10], [wind_nrt, u10]], anomaly: true}
+  wind_v:     {sources: [[ccmp, v10], [wind_l4, v10], [wind_nrt, v10]], anomaly: true}
+  wind_speed: {sources: [[ccmp, wspd], [wind_l4, wspd], [wind_nrt, wspd]], anomaly: true}
+  wind_curl:  {sources: [[ccmp, curl], [wind_l4, curl], [wind_nrt, curl]], anomaly: true}
+  ascat_u:    {sources: [[ascat, u10]], anomaly: true}
+  ascat_v:    {sources: [[ascat, v10]], anomaly: true}
+  chl:        {sources: [[ocean_colour, logchl]], anomaly: true}
+  chl_modis:  {sources: [[modis_chl, logchl]], anomaly: true}
+
+# added to every day: season, climate indices and fixed geography
+context: [doy_sin, doy_cos, oni, dmi, lat, lon, seafloor_depth]
+
+# What each value stands for in time (plan.md, "honest cadence")
+windows:
+  sss_smap: "8-day running mean centred on the day"
+  sss_smos: "daily composite of one day of passes"
+  oni: "3-month mean centred on the month, interpolated to days"
+  dmi: "monthly mean, interpolated to days"
+
+target: {source: glorys_thetao, variable: thetao}
+# annual and two higher harmonics; a cell needs this many training days to get its own fit
+climatology: {harmonics: 3, min_samples: 90}
+
+# input groups for the removal studies of Experiment 1 and the input studies of Phase 5
+groups:
+  sst: [sst, sst_mur, sst_front, sst_spread]
+  sss: [sss_smos, sss_smap]
+  sea_level: [sla, ugos, vgos]
+  currents: [cur_u, cur_v]
+  winds: [wind_u, wind_v, wind_speed, wind_curl, ascat_u, ascat_v]
+  chlorophyll: [chl, chl_modis]
+  indices: [oni, dmi]
+
+ridge: {alpha: 10.0}
+lightgbm: {samples: 600000, leaves: 63, rounds: 400, learning_rate: 0.05}
+pixel_mlp: {hidden: [256, 256, 128], dropout: 0.05, epochs: 8, batch: 4096, lr: 0.001, samples: 3000000}
+
+cnn: {width: 64, blocks: 4, patch: 48, batch: 8, accumulate: 2, epochs: 30, lr: 0.0006,
+      steps_per_epoch: 400, gradient_weight: 0.3, lags: [0]}
+
+vit: {width: 64, dim: 192, depth: 4, heads: 4, token: 4, latent: 64, lags: [0]}
+pretrain: {mask_ratio: 0.6, block: 8, epochs: 20, steps_per_epoch: 400, batch: 8, lr: 0.0005}
+finetune: {epochs: 5, lr: 0.00005}
+physics: {gradient_weight: 0.3, bounds_weight: 0.1, sst_weight: 0.1}
+
+gnn: {hidden: 64, heads: 4, layers: 3, neighbours: 12, radius_km: 800, window_days: 10,
+      epochs: 30, lr: 0.001}
+oi: {length_km: 250, days: 10, noise_ratio: 0.3, neighbours: 30}
+uncertainty: {members: 5, dropout_passes: 30, quantiles: [0.05, 0.5, 0.95], coverage: 0.9}
