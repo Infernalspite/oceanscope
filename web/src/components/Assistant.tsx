@@ -20,7 +20,10 @@ export default function Assistant({ hidden, date, point }: Props) {
       .then((status) => setAvailable(status.available))
       .catch(() => setAvailable(false));
   }, []);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [turns, busy]);
+  // braces matter: newer browsers return a promise here, and React would take it for a clean-up function
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [turns, busy]);
 
   const where = point ? ` The position I am looking at is ${point.lat.toFixed(2)} N, ${point.lon.toFixed(2)} E.` : "";
 

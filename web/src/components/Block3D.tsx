@@ -4,7 +4,7 @@
  * so the slices sit at the true depth levels and missing water simply leaves a hole.
  */
 import { OrbitControls, Text, Line } from "@react-three/drei";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { Field, Meta, Observation } from "../api";
@@ -308,10 +308,25 @@ function Scene(props: Props) {
   );
 }
 
+/** Step the camera back in a narrow panel, so the whole width of the block stays in view. */
+function FitCamera() {
+  const camera = useThree((state) => state.camera);
+  const size = useThree((state) => state.size);
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const back = Math.max(1, (1.5 * size.height) / size.width);
+    camera.position.set(6 * back, 12 * back, 18 * back);
+    camera.lookAt(0, 0, 0);
+    invalidate();
+  }, [camera, size.width, size.height, invalidate]);
+  return null;
+}
+
 export default function Block3D(props: Props) {
   return (
     <Canvas camera={{ position: [6, 12, 18], fov: 40 }} dpr={[1, 2]} frameloop="demand">
       <color attach="background" args={["#0b1622"]} />
+      <FitCamera />
       <Scene {...props} />
       <OrbitControls makeDefault enableDamping={false} />
     </Canvas>

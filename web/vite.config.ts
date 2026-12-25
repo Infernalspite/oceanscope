@@ -17,6 +17,10 @@ export default defineConfig({
   ],
   define: { CESIUM_BASE_URL: JSON.stringify("/cesium") },
   // the Host header is left as it is, so that the service sees uploads and questions come from its own page
-  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } } },
+  server: {
+    port: 5173,
+    // set OCEANSCOPE_API when the service is not on port 8000
+    proxy: { "/api": { target: process.env.OCEANSCOPE_API ?? "http://127.0.0.1:8000", changeOrigin: false } },
+  },
   build: { chunkSizeWarningLimit: 4000 },
 });

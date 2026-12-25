@@ -63,6 +63,10 @@ body {
   overflow: auto;
   border-left: 1px solid #22364a;
   padding: 0.5rem;
+  min-width: 0;
+}
+.side select {
+  max-width: 100%;
 }
 .bottom {
   grid-area: bottom;

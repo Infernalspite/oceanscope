@@ -23,6 +23,9 @@ export default function Chart({ data, layout, height = 260 }: Props) {
         font: { color: "#cfe3f5", size: 11 },
         legend: { orientation: "h", y: -0.2 },
         ...layout,
+        // the default grid is near-white, which on this background reads as data
+        xaxis: { gridcolor: "#22364a", zerolinecolor: "#22364a", ...layout?.xaxis },
+        yaxis: { gridcolor: "#22364a", zerolinecolor: "#22364a", ...layout?.yaxis },
       },
       { displayModeBar: false, responsive: true },
     );

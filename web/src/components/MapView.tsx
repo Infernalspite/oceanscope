@@ -107,7 +107,9 @@ export default function MapView(props: Props) {
       getFillColor: (o) => (o.kind === "argo" ? [255, 255, 255] : [255, 79, 216]),
       getLineColor: [0, 0, 0],
       stroked: true,
-      lineWidthMinPixels: 1,
+      // line widths default to metres, which on this flat map means whole degrees
+      getLineWidth: 1,
+      lineWidthUnits: "pixels",
       getRadius: 5,
       radiusUnits: "pixels",
       pickable: true,
@@ -119,7 +121,8 @@ export default function MapView(props: Props) {
       getFillColor: [255, 176, 0],
       getLineColor: [0, 0, 0],
       stroked: true,
-      lineWidthMinPixels: 2,
+      getLineWidth: 2,
+      lineWidthUnits: "pixels",
       getRadius: 9,
       radiusUnits: "pixels",
     }),
@@ -134,10 +137,21 @@ export default function MapView(props: Props) {
     }),
   ];
 
+  // the zoom at which the whole area fits the panel, whatever its size (1 map unit is 1 degree)
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const view = useMemo(() => {
+    const fit = Math.min(size.width / (bounds[2] - bounds[0]), size.height / (bounds[3] - bounds[1]));
+    return {
+      target: [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 0] as [number, number, number],
+      zoom: fit > 0 ? Math.log2(fit * 0.96) : 3,
+    };
+  }, [size.width, size.height, meta]);
+
   return (
     <DeckGL
       views={new OrthographicView({ flipY: false })}
-      initialViewState={{ target: [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2, 0], zoom: 3.6 }}
+      initialViewState={view}
+      onResize={setSize}
       controller
       layers={layers}
       onClick={(info) => {

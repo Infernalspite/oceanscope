@@ -9,17 +9,18 @@ Detail: [ideation-expanded.md](ideation-expanded.md) (reasoning), [docs/datasets
 **Read this first in a new session.**
 
 ### Built
-Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and no model has been trained on real data. `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
+Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and the AquaDepth network has not been trained on real data (simple baselines have, below). `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
 
 Checked on 25 December:
 - Whole test suite in the project, with real data present: 139 passed, 1 skipped. Two leaks between test files were fixed on the way (`tests/conftest.py`).
 - The real stores and the Argo table pass the checks in `tests/test_data.py`.
 - A first real operating cycle fetched the recent Copernicus and Argo days and built the near-real-time stores. It stopped at the cube step (no training statistics yet; the code already skips that) and showed that NASA and SMOS days would never have been fetched (fixed, with one real day of each feed tried).
 - The data service and its map output (WMS) work on real GLORYS data for 2022.
-- The viewer's response types match what the service sends (compared by reading, not compiling).
+- The viewer (`web/`) type-checks, builds, and was exercised in a browser on real GLORYS, OSTIA, Argo and cyclone data: globe, 3D block, volume, isotherm, map, profiles, section, cyclone impact, next float and all three tours. Fixed on the way: tour mode and the assistant crashed newer browsers, floats drew as huge black discs on the map, map and block were cropped in narrow windows.
 
 Not yet built or checked:
-- The web viewer (`web/`) has never been compiled or run: Node.js is not installed.
+- Viewer frame rate (the Phase 4 gate) is not measured. It has no automated tests.
+- Not tried in the viewer for lack of data or a model: AquaDepth source, trust and uncertainty layers, anomaly maps, currents below the surface, glider, CTD and BGC markers, uploads, the assistant.
 - The Docker image (`deploy/platform/Dockerfile`) has never been built.
 - The ocean assistant is tested with a scripted stand-in, not a real language model: no API key.
 
@@ -50,11 +51,10 @@ Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT,
 ### Next, in order
 1. `train.py cnn` once the GPU is free. The Phase 3 bar is at least 10% below climatology at 50-200 m and below ridge, which on today's tables means below 1.07 °C. On 25 December it was waiting in a background task for another program to leave the card (log: `data/logs/train_cnn.log`). When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise. A daily cycle has run cleanly from start to finish.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
-3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
+3. Measure the viewer's frame rate, then check it in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
 
 ### Needs the owner
-- **Permission to install Node.js LTS** (`winget install OpenJS.NodeJS.LTS`) and the viewer's npm packages.
 - **Permission to pull the Docker base images** (`node:24-slim`, `python:3.12-slim`), to build the container.
 - **An LLM API key** in `.env` (`ANTHROPIC_API_KEY`), for the assistant.
 - **Faster data or more compute**, if weeks of downloading is too slow: a cloud machine with a GPU.
@@ -139,7 +139,7 @@ paper/              manuscript, figures
 data/               git-ignored
 ```
 
-**Development machine:** RTX 3050 Laptop (4 GB: mixed precision, patch training, gradient accumulation; cloud GPU if a run does not fit), 15 GB RAM (chunked loading), WSL and Docker for CDO, xESMF and PostGIS. Node LTS is still to be installed, for the viewer.
+**Development machine:** RTX 3050 Laptop (4 GB: mixed precision, patch training, gradient accumulation; cloud GPU if a run does not fit), 15 GB RAM (chunked loading), WSL and Docker for CDO, xESMF and PostGIS. Node LTS builds the viewer.
 
 ### Data specification
 - **Domain:** 5–30°N, 45–105°E, 0.25°, daily; 100 × 240 cells (centres 5.125–29.875, 45.125–104.875).
@@ -212,9 +212,9 @@ Each phase is built on a branch `phase/NN`, pushed as work progresses. When its 
 
 ### Phase 4: OceanScope first viewer
 - [x] FastAPI service for volumes, profiles, sections and Argo
-- [ ] 3D temperature block, depth slider, date picker, vertical section
-- [ ] Argo markers with click-through profiles
-- [ ] Starts on GLORYS; AquaDepth plugs in after Phase 3
+- [x] 3D temperature block, depth slider, date picker, vertical section
+- [x] Argo markers with click-through profiles
+- [x] Starts on GLORYS; AquaDepth plugs in after Phase 3
 
 **Gate:** 30 fps or better on this laptop; profile clicks work.
 
@@ -276,18 +276,18 @@ Each phase is built on a branch `phase/NN`, pushed as work progresses. When its 
 **Gate:** derived products checked against Argo and INCOIS value-added products.
 
 ### Phase 11: OceanVerse, full 3D platform
-- [ ] Cesium globe of the North Indian Ocean
-- [ ] Temperature volume, 15-level depth slider, vertical slicing, isotherm surfaces
+- [x] Cesium globe of the North Indian Ocean
+- [x] Temperature volume, 15-level depth slider, vertical slicing, isotherm surfaces
 - [ ] Surface and depth-wise currents
-- [ ] Daily and historical time navigation and animation
+- [x] Daily and historical time navigation and animation
 - [ ] Parameter selection: temperature, salinity, chlorophyll, currents and new variables
 - [ ] Source switch: AquaDepth, GLORYS, climatology, differences
 - [ ] Uncertainty overlay, trust layer, anomalies
 - [ ] Argo, glider, CTD and BGC overlays with profile charts and timestamps
-- [ ] Colour-bar editor (palette, range, linear/log), opacity, vertical exaggeration
+- [x] Colour-bar editor (palette, range, linear/log), opacity, vertical exaggeration
 - [x] Plug-in readers for NetCDF and delimited text
 - [x] CF export, OPeNDAP, OGC WMS/WCS
-- [ ] Public outreach mode with guided tours
+- [x] Public outreach mode with guided tours
 
 **Gate:** every viewer row in the traceability table works in a clean container.
 
