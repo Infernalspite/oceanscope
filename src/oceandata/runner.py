@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import subprocess
 import threading
 import time
 import traceback
@@ -16,6 +17,17 @@ DATA = ROOT / "data"
 # no new download starts when the disk has less than this left
 MIN_FREE_GB = 25
 _log_lock = threading.Lock()
+# sources whose files arrive uncompressed and shrink severalfold on disk
+BULKY = frozenset({"argo", "argo_bgc", "argo_recent", "incois", "insitu", "smos"})
+
+
+def compress(path: Path) -> None:
+    """Have Windows store the file compressed. Programs reading it see exactly the same bytes.
+
+    Elsewhere, and on a file system that cannot, the file is simply left as it is.
+    """
+    if os.name == "nt":
+        subprocess.run(["compact", "/c", "/exe:lzx", str(path)], capture_output=True, check=False)
 
 
 class DiskFull(Exception):
@@ -82,6 +94,8 @@ def execute(job: Job, attempts: int = 4, pause: float = 30.0) -> None:
         try:
             job.run(partial)
             partial.replace(job.target)
+            if job.source in BULKY:
+                compress(job.target)
             return
         except Exception:
             if attempt == attempts:
@@ -93,6 +107,10 @@ def run_jobs(name: str, jobs: list[Job], workers: int) -> int:
     """Run all unfinished jobs, most urgent first. Returns the number that failed."""
     todo = sorted((j for j in jobs if not j.done), key=lambda j: j.priority)
     log(name, f"start: {len(todo)} to do, {len(jobs) - len(todo)} already done, {workers} at a time")
+    # files finished by an earlier run may still be at full size; ones already compressed are skipped quickly
+    for job in jobs:
+        if job.source in BULKY and job.done:
+            compress(job.target)
     failed = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         started = {}
