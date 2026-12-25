@@ -21,6 +21,7 @@ PROVIDERS = {
     "ascat": ("oceandata.copernicus", "swath_jobs", 2),
     "inputs": ("oceandata.copernicus", "input_jobs", 3),
     "smos": ("oceandata.open_sources", "salinity_jobs", 2),
+    "incois": ("oceandata.open_sources", "grid_jobs", 2),
 }
 
 

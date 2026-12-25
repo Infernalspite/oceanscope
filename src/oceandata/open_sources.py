@@ -327,6 +327,11 @@ def salinity_jobs(only: list[str] | None = None) -> list[Job]:
     return smos_jobs()
 
 
+def grid_jobs(only: list[str] | None = None) -> list[Job]:
+    """INCOIS on its own provider: the event and derived-product checks need it."""
+    return incois_jobs()
+
+
 def jobs(only: list[str] | None = None) -> list[Job]:
     result = []
     with warnings.catch_warnings():

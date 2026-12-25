@@ -15,9 +15,6 @@ import xarray as xr
 from oceandata import process
 from oceandata.domain import load_domain
 from oceandata.masks import seafloor_mask
-from oceandata.runner import DATA
-
-PREDICTIONS = DATA / "predictions"
 
 
 @dataclass(frozen=True)
@@ -149,23 +146,10 @@ class Fields:
         return field
 
     def _predicted(self, day: np.datetime64) -> np.ndarray | None:
+        from aquadepth import predictions
+
         model = self.model()
-        if model is None:
-            return None
-        stored = PREDICTIONS / model.variant / f"{str(day).replace('-', '')}.npz"
-        if stored.exists():
-            with np.load(stored) as found:
-                return found["temperature"]
-        try:
-            cubes = model.cubes([int(str(day)[:4])])
-        except RuntimeError:
-            return None
-        field = model.predictor(cubes)(day)
-        if field is None:
-            return None
-        stored.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(stored, temperature=field.astype("float32"))
-        return field
+        return None if model is None else predictions.temperature(model, day)
 
     def _build(self, variable: str, source: str, day: np.datetime64) -> np.ndarray | None:
         if (variable, source) in self.providers:

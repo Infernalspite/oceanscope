@@ -28,7 +28,6 @@ def server(world):
     folder.mkdir(exist_ok=True)
     world.profiles.to_parquet(folder / "argo.parquet", index=False)
     patch.setattr(observations.profiles, "PROFILES", folder)
-    patch.setattr(fields_module, "PREDICTIONS", world.root / "predictions")
 
     config = uvicorn.Config(create_app(Fields()), host="127.0.0.1", port=8791, log_level="error")
     running = uvicorn.Server(config)
