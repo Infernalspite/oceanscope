@@ -38,6 +38,8 @@ Providers: `copernicus`, `inputs`, `nasa`, `mur`, `ascat`, `open`, `smos`, `inco
 
 On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, after one retry); the `mur` download was stopped and is left off (start it again only when a task needs MUR).
 
+**Disk (25 December): the full record fits on this laptop.** 132 GB free; roughly 60 GB more is expected, counting preparation of the pretraining years (a rough figure: several datasets have no file yet to measure). Downloads stop on their own at 25 GB free. INCOIS, Argo and SMOS files are now held NTFS-compressed (same bytes to every reader), which saved about 19 GB. Cloud or external storage is not needed for now.
+
 The real data is prepared for 2010 to 2026 (`data/processed/`, `data/cache/`), with statistics from 3,984 of the 4,018 training days. Only Copernicus ocean colour has no training data yet.
 
 Baselines on real data (RMSE in °C against 2021 Argo, 2,772 profiles from 65 floats; surface / 50-200 m): climatology 0.71 / 1.34, ridge 0.45 / 1.07, LightGBM 0.48 / 1.01, per-pixel network 0.48 / 1.04; GLORYS, which has the floats assimilated, 0.43 / 0.99. Full tables: `reports/baselines.md`.
