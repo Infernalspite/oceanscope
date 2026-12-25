@@ -39,12 +39,14 @@ On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, af
 
 The first real data is prepared: stores and daily cubes for 2015 to 2021 (`data/processed/`, `data/cache/`), with statistics from 1,903 training days (17 October 2015 to 31 December 2020; GLORYS before that is still downloading). Copernicus ocean colour is not there yet.
 
-First baselines on real data, **preliminary** (RMSE at 50-200 m against 2021 Argo, °C): climatology 1.51, ridge 1.27, LightGBM 1.22, per-pixel network 1.29; GLORYS, which has the floats assimilated, 1.18. About a dozen floats of 2021 were on disk. With so few, GLORYS reads 0.6 °C warm at 100 m, against 0.2 in 2016 (58 floats), so the gap most likely comes from which floats were on disk rather than from the depth processing. Check it again after rescoring. The float download now takes current floats first; rescore with `baselines.py --no-fit` after rebuilding the tables.
+First baselines on real data, **preliminary** (RMSE in °C against 2021 Argo, 582 profiles from 24 floats; surface / 50-200 m): climatology 0.66 / 1.76, ridge 0.38 / 1.29, LightGBM 0.43 / 1.26, per-pixel network 0.45 / 1.30; GLORYS, which has the floats assimilated, 0.41 / 1.30. Full tables: `reports/baselines.md`. The float download now takes current floats first; rescore with `baselines.py --no-fit` after rebuilding the tables.
+
+**GLORYS reads warmer than the floats at 100 m, and the gap widens:** +0.28 °C in 2016 (70 floats), +0.40 in 2019 (35), +0.79 in 2021 (24). The processing is not the cause: converted values match a native-resolution GLORYS file within 0.04 °C on average in every year. Whether the reanalysis or ageing float sensors are at fault is not known; compare newer floats once they are downloaded. The float correction of Phase 6 is meant for this kind of error.
 
 Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
-1. `baselines.py`, then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so. Set `CUDA_VISIBLE_DEVICES=-1` for the baselines when the GPU is busy: the neural baseline takes it otherwise. Also run `scripts/operate.py --once` to see a cycle end cleanly.
+1. `train.py cnn` once the GPU is free (the Phase 3 bar: at least 10% below climatology at 50-200 m, and below ridge). Every score table says when the training data was partial. When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise. A daily cycle has run cleanly from start to finish.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
