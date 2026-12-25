@@ -61,3 +61,21 @@ MLflow stores runs in `mlflow.db`; DVC versions the data. Telemetry and analytic
 ```powershell
 .\.venv\Scripts\mlflow.exe ui --backend-store-uri sqlite:///mlflow.db
 ```
+
+## 7. Viewer
+
+The web viewer needs Node.js LTS (`winget install OpenJS.NodeJS.LTS`).
+
+```powershell
+npm --prefix web install
+```
+
+```powershell
+npm --prefix web run dev
+```
+
+It opens on `http://localhost:5173` and talks to the service on port 8000.
+
+## 8. The ocean assistant
+
+Optional. Put an API key from <https://console.anthropic.com> in `.env` as `ANTHROPIC_API_KEY`. Each question costs a little. `OCEANSCOPE_ASSISTANT_MODEL` chooses another model.
