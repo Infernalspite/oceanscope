@@ -9,7 +9,7 @@ import argparse
 import sys
 import warnings
 
-from aquadepth import continuous, extensions, registry
+from aquadepth import continuous, data, extensions, registry
 from modelmatch import report
 from modelmatch.splits import load_splits
 
@@ -60,6 +60,7 @@ def main() -> int:
     parser.add_argument("--retrain", action="store_true", help="train again even if a model exists")
     args = parser.parse_args()
     warnings.filterwarnings("ignore")
+    data.prepare(log=say)
     return depths(args.level) if args.extension == "continuous" else quantity(args.extension, args.retrain)
 
 
