@@ -61,6 +61,8 @@ class Physics:
         return (((predicted[:, 0] - observed) ** 2) * seen).sum() / seen.sum().clamp(min=1)
 
     def __call__(self, out: torch.Tensor, inputs: torch.Tensor, target: torch.Tensor, patches: list) -> torch.Tensor:
+        if out.ndim == 5:  # quantile networks: the constraints apply to the middle estimate
+            out = out[:, :, out.shape[2] // 2]
         predicted = out.float() * self.scale.to(out.device)
         valid = torch.isfinite(target)
         normal = []

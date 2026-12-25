@@ -40,7 +40,7 @@ def finetune(model: GridModel, samples: pd.DataFrame | None = None, log=print, *
     available = set(cubes.days(require_target=False).tolist())
     samples = samples[[pd.Timestamp(d).date() in available for d in samples.day]].reset_index(drop=True)
     tuned = model.__class__(model.seed, f"{model.variant}_argo")
-    tuned.settings, tuned.channels, tuned.inputs = dict(model.settings), model.channels, model.inputs
+    tuned.settings, tuned.channels, tuned.inputs = dict(model.settings) | {"finetuned": True}, model.channels, model.inputs
     tuned.scale, tuned.history = model.scale, list(model.history)
     tuned.network = copy.deepcopy(model.network).to(device())
 
@@ -72,9 +72,15 @@ def finetune(model: GridModel, samples: pd.DataFrame | None = None, log=print, *
             y = torch.from_numpy(np.stack(targets).astype("float32")).to(device())
             with torch.autocast(device(), dtype=torch.float16, enabled=device() == "cuda"):
                 out = tuned.network(x)
-            picked = torch.stack([out[k, :, i, j] for k, (i, j) in enumerate(spots)]).float()
+            picked = torch.stack([out[k][..., i, j] for k, (i, j) in enumerate(spots)]).float()
             valid = torch.isfinite(y)
-            loss = ((picked - torch.nan_to_num(y)) ** 2 * valid).sum() / valid.sum().clamp(min=1)
+            if picked.ndim == 3:  # a quantile network: (batch, depth, quantile), pinball loss at the floats
+                levels = torch.tensor(tuned.settings["quantiles"], device=picked.device)
+                miss = torch.nan_to_num(y)[:, :, None] - picked
+                loss = torch.maximum(levels * miss, (levels - 1) * miss)
+                loss = (loss * valid[:, :, None]).sum() / (valid.sum() * len(levels)).clamp(min=1)
+            else:
+                loss = ((picked - torch.nan_to_num(y)) ** 2 * valid).sum() / valid.sum().clamp(min=1)
             optimiser.zero_grad(set_to_none=True)
             scaler.scale(loss).backward()
             scaler.step(optimiser)

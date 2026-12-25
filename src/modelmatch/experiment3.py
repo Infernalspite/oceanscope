@@ -6,42 +6,65 @@ import numpy as np
 import pandas as pd
 
 from aquadepth import data, registry, uncertainty
+from aquadepth.finetune import finetune
+from aquadepth.physics import Physics
+from aquadepth.pretrain import pretrain
+from aquadepth.train import depth_scale
 from modelmatch import report, tracking
 
 
-def member_models(family: str, variant: str, count: int, log=print) -> list:
-    """Train (or load) `count` models that differ only in their random start."""
-    members = []
-    for seed in range(count):
-        model = registry.families()[family](seed, variant)
-        if model.path().exists():
-            members.append(registry.load(family, model.path().name))
-            continue
-        members.append(_train(model, log))
-    return members
+def in_use(family: str, variant: str | None = None):
+    """The default model, when the uncertainty is being built for it."""
+    model = registry.default_model()
+    if model is None or model.name != family or (variant and variant != model.variant):
+        return None
+    return model
 
 
-def _train(model, log):
+def member(family: str, name: str, seed: int, like=None, log=print, **overrides):
+    """The model `<name>` with this random start; if it does not exist, trained the way `like` was."""
+    finetuned = bool(like is not None and like.settings.get("finetuned"))
+    final = registry.families()[family](seed, f"{name}_argo" if finetuned else name)
+    if final.path().exists():
+        return registry.load(family, final.path().name)
+    model = registry.families()[family](seed, name, **overrides)
+    if model.path().exists():
+        model = registry.load(family, model.path().name)
+    else:
+        recipe = {} if like is None else {k: v for k, v in like.settings.items() if k != "finetuned"}
+        model.settings = model.settings | recipe | overrides
+        _train(model, None if like is None else like.channels, log)
+    return finetune(model, log=log) if finetuned else model
+
+
+def _train(model, channels, log):
     lags = tuple(model.settings["lags"])
-    train = data.Cubes(data.training_years(), None, lags)
-    validation = data.Cubes([data.load_splits()["validation"][0].year], None, lags)
+    train = data.Cubes(data.training_years(), channels, lags)
+    validation = data.Cubes([data.load_splits()["validation"][0].year], channels, lags)
+    if model.settings.get("pretrained"):  # every random start gets a pretrained encoder of its own
+        surface = data.Cubes(data.cached_years(), channels, lags)
+        model.settings["pretrained"] = str(pretrain(surface, {**data.config(), "vit": model.settings},
+                                                    path=model.path().with_suffix(".encoder"), seed=model.seed,
+                                                    log=log))
+    extra = Physics(train, depth_scale(train)) if model.settings.get("physics") else None
     log(f"training {model.variant} seed {model.seed}")
-    return model.fit(train, train.split_days("train"), (validation, validation.split_days("validation")), log=log)
+    return model.fit(train, train.split_days("train"), (validation, validation.split_days("validation")), log=log,
+                     extra_loss=extra)
 
 
 def build_methods(family: str = "cnn", variant: str | None = None, log=print) -> dict:
-    """The three methods, training whatever does not exist yet."""
+    """The three methods for the model in use, training whatever does not exist yet."""
     settings = data.config()["uncertainty"]
-    variant = variant or family
-    members = member_models(family, variant, settings["members"], log)
-    with_dropout = registry.families()[family](0, f"{variant}_dropout", dropout=0.1)
-    with_quantiles = registry.families()[family](0, f"{variant}_quantiles", quantiles=settings["quantiles"])
-    others = []
-    for model in (with_dropout, with_quantiles):
-        others.append(registry.load(family, model.path().name) if model.path().exists() else _train(model, log))
+    like = in_use(family, variant)
+    name = variant or family
+    if like is not None:  # fine-tuned members are built as their base, then fine-tuned
+        name = like.variant.removesuffix("_argo") if like.settings.get("finetuned") else like.variant
+    members = [member(family, name, seed, like, log) for seed in range(settings["members"])]
+    with_dropout = member(family, f"{name}_dropout", 0, like, log, dropout=0.1)
+    with_quantiles = member(family, f"{name}_quantiles", 0, like, log, quantiles=settings["quantiles"])
     return {"ensemble": uncertainty.Ensemble(members),
-            "dropout": uncertainty.MonteCarloDropout(others[0], settings["dropout_passes"]),
-            "quantiles": uncertainty.Quantiles(others[1])}
+            "dropout": uncertainty.MonteCarloDropout(with_dropout, settings["dropout_passes"]),
+            "quantiles": uncertainty.Quantiles(with_quantiles)}
 
 
 def _plot(curves: dict[str, pd.DataFrame], path) -> None:

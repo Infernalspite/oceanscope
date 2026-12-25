@@ -83,6 +83,8 @@ def train_variant(study: str, variant: str, family: str, seed: int, drop: list[s
             path = pretrain(surface, {**data.config(), "vit": model.settings},
                             path=model.path().with_suffix(".encoder"), seed=seed, log=log)
             model.settings["pretrained"] = str(path)
+        if physics:
+            model.settings["physics"] = True  # kept with the model, so that others can be trained the same way
         extra = Physics(train, depth_scale(train)) if physics else None
         log(f"{variant} seed {seed}: training on {len(days)} days")
         model.fit(train, days, (validation, validation.split_days("validation")), log=log, extra_loss=extra)
