@@ -369,6 +369,8 @@ def save_choice(method) -> None:
     stored = {"method": "none" if method is None else method.name}
     if method is not None and method.name == "oi":
         stored["parameters"] = method.parameters()
+    elif method is not None:  # saved under the seed of the model it corrects
+        stored["file"] = f"gnn_seed{method.seed}.pt"
     (baselines.MODELS / "correction.json").write_text(json.dumps(stored), encoding="utf-8")
 
 
@@ -379,7 +381,9 @@ def load_choice():
     stored = json.loads(path.read_text(encoding="utf-8"))
     if stored["method"] == "oi":
         return OptimalInterpolation(**stored["parameters"])
-    return GraphCorrection.load() if stored["method"] == "gnn" else None
+    if stored["method"] != "gnn":
+        return None
+    return GraphCorrection.load(baselines.MODELS / stored["file"])
 
 
 def corrected_field(model, method, table: pd.DataFrame, day, base: np.ndarray | None = None) -> np.ndarray | None:

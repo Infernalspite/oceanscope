@@ -1,6 +1,6 @@
 # Datasets
 
-Coverage was checked on 25 December 2026 from public catalogue metadata. **Every source has returned a sample** (one day, or one file), through `scripts/fetch_samples.py`. No training data has been downloaded yet.
+Coverage was checked on 25 December 2026 from public catalogue metadata. **Every source has returned a sample** (one day, or one file), through `scripts/fetch_samples.py`. Downloads are in progress; `reports/provenance.md` counts what is held.
 
 Notes from the sample downloads:
 - INCOIS ERDDAP sends an incomplete certificate chain. Python needs the `truststore` package to verify it through the operating system.
@@ -46,6 +46,21 @@ Notes from the sample downloads:
 | Multi-observation salinity | Reference only (blends in-situ) | `MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013` | Copernicus account |
 | IBTrACS | Cyclone tracks | NOAA NCEI, North Indian file | Open |
 | Near-real-time feeds | Phase 12 | `SEALEVEL_..._NRT_008_046`, `SST_..._NRT_..._010_001`, `WIND_..._NRT_012_004`, plus OSCAR, SMAP, SMOS, Argo real-time | Accounts above |
+
+## INCOIS satellite composites (cross-checks)
+
+From the INCOIS ERDDAP server, over the project area, fetched by `scripts/download.py incois`. Coverage is what the server lists for each.
+
+| Dataset ID | Content |
+|---|---|
+| `incois_argo_sst_weekly` | Weekly sea surface temperature from Argo |
+| `ascat_mnt_datasets` | ASCAT winds, monthly |
+| `incois_quickscat_daily_datasets`, `incois_quickscat_mnt_datasets` | QuikSCAT winds, daily and monthly |
+| `incois_tmi_3day_datasets` | TRMM Microwave Imager, 3-day |
+| `incois_oceansat2_datasets` | Oceansat-2 |
+| `IRS_chlorophyll_datasets` | IRS chlorophyll |
+| `NOAA_AVHRR_AMSR_datasets` | AVHRR and AMSR sea surface temperature |
+| `AMSRE_MONTHLY_GLOBAL` | AMSR-E, monthly |
 
 ## Size
 

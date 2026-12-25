@@ -87,13 +87,13 @@ def evaluate(name: str, model, split: str = "validation") -> pd.DataFrame:
     return table
 
 
-def write_report(tables: dict[str, pd.DataFrame], split: str) -> None:
+def write_report(tables: dict[str, pd.DataFrame], split: str, name: str = "extensions") -> None:
     units = {"salinity": "psu", "chlorophyll": "log10 mg/m³"}
     intro = (f"Written {date.today()}. Judged against {split} floats. "
              "Skill: 1 perfect, 0 no better than the climatology of the training years.")
     lines = ["# Salinity and chlorophyll reconstruction", "", intro]
-    for name, table in tables.items():
-        lines += ["", f"## {name.title()} ({units[name]})", ""]
+    for quantity, table in tables.items():
+        lines += ["", f"## {quantity.title()} ({units[quantity]})", ""]
         if not table.n.sum():
             lines.append("No float values to compare with yet.")
             continue
@@ -101,4 +101,4 @@ def write_report(tables: dict[str, pd.DataFrame], split: str) -> None:
         lines += [f"| {r.depth} | {r.n} | {r.rmse:.3f} | {r.bias:+.3f} | {r.rmse_climatology:.3f} | {r.skill:.2f} |"
                   for r in table[table.n > 0].itertuples()]
     report.REPORTS.mkdir(exist_ok=True)
-    (report.REPORTS / "extensions.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (report.REPORTS / f"{name}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
