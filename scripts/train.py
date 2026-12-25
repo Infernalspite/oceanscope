@@ -1,0 +1,80 @@
+"""Train an AquaDepth network and score it on the validation year.
+
+  python scripts/train.py cnn                    one seed
+  python scripts/train.py cnn --seeds 0 1 2
+  python scripts/train.py cnn --lags 0 7 30      with history
+  python scripts/train.py cnn --no-fit           score the saved model again
+
+Stopping is safe: run the same command again and it resumes from the last epoch.
+"""
+
+import argparse
+import sys
+import warnings
+
+from aquadepth import data
+from aquadepth.train import GridModel
+from modelmatch import compare, evaluate, tracking
+
+MODELS = {"cnn": GridModel}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("model", choices=list(MODELS))
+    parser.add_argument("--seeds", nargs="+", type=int, default=[0])
+    parser.add_argument("--lags", nargs="+", type=int)
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--variant", help="name for a model with other settings or inputs")
+    parser.add_argument("--channels", nargs="+", help="use only these input channels")
+    parser.add_argument("--no-fit", action="store_true")
+    args = parser.parse_args()
+    warnings.filterwarnings("ignore")
+    overrides = {k: v for k, v in (("lags", args.lags), ("epochs", args.epochs)) if v is not None}
+    family = MODELS[args.model]
+    data.prepare()
+
+    models, notes = {}, []
+    for seed in args.seeds:
+        if args.no_fit:
+            stem = args.variant or args.model
+            model = family.load(family(seed, stem).path())
+        else:
+            model = family(seed, args.variant, **overrides)
+            lags = tuple(model.settings["lags"])
+            train = data.Cubes(data.training_years(), args.channels, lags)
+            validation = data.Cubes([data.load_splits()["validation"][0].year], args.channels, lags)
+            days = train.split_days("train")
+            if not len(days):
+                print("No training days yet. Is the download far enough? Run scripts/prepare.py first.")
+                return 1
+            print(f"{model.variant} seed {seed}: {len(days)} training days, {train.size} input maps", flush=True)
+            model.fit(train, days, (validation, validation.split_days("validation")),
+                      log=lambda text: print(f"  {text}", flush=True))
+            notes.append(f"Seed {seed}: {len(days)} training days; inputs unavailable: "
+                         f"{', '.join(train.describe()['unavailable']) or 'none'}.")
+        samples = evaluate.argo_samples("validation")
+        name = f"{model.variant}_seed{seed}"
+        models[name] = (model, model.cubes(sorted(set(samples.year))))
+
+    if samples.empty:
+        print("Trained, but there are no validation profiles yet (run scripts/prepare.py after the floats).")
+        return 0
+    cubes = data.Cubes(sorted(set(samples.year)))
+    tables, samples = compare.run(compare.saved_baselines(cubes) | models, samples=samples, references=True)
+    for name, (model, _) in models.items():
+        _, verdict = compare.reconstruction_gate(tables, name)
+        notes.append(verdict)
+        print(verdict, flush=True)
+        tracking.log_run(args.model, name, {"seed": model.seed, **model.settings, "channels": model.channels},
+                         {"rmse_50_200": compare.value(tables, name),
+                          "rmse_all": compare.value(tables, name, depth="0-1000 m")})
+    notes.append(f"{len(samples):,} Argo profiles of the validation year. GLORYS assimilates Argo.")
+    path = compare.write_report(tables, args.variant or args.model,
+                                f"AquaDepth {args.variant or args.model} on the validation year", notes)
+    print(f"wrote {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

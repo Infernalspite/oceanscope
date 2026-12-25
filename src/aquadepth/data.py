@@ -327,6 +327,9 @@ class Cubes:
             self.target_of[year] = np.load(paths["target"], mmap_mode="r")
         self.requested = set(years)
         self.static = self._static()
+        first, last = str(training_years()[0]), str(training_years()[-1])
+        self.index_series = [(series, series[first:last].mean(), series[first:last].std() or 1.0)
+                             for series in (indices.oni(), indices.dmi())]
 
     # -- days --
     def days(self, require_target: bool = True) -> np.ndarray:
@@ -363,10 +366,9 @@ class Cubes:
         plane = (domain.lat.size, domain.lon.size)
         angle = harmonics(np.array([day], "datetime64[D]"), 1)[0]
         values = [angle[2], angle[1]]
-        for series in (indices.oni(), indices.dmi()):
+        for series, mean, spread in self.index_series:
             value, _ = indices.daily(series, np.array([day], "datetime64[D]"))
-            train = series[str(training_years()[0]):str(training_years()[-1])]
-            values.append((float(value[0]) - train.mean()) / train.std())
+            values.append((float(value[0]) - mean) / spread)
         maps = [np.full(plane, v, "float32") for v in values]
         return np.concatenate([np.stack(maps), self.static])
 
