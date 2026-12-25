@@ -1,0 +1,13 @@
+.git
+.venv
+data
+mlruns
+mlartifacts
+mlflow.db
+reports
+web/node_modules
+web/dist
+**/__pycache__
+.env
+.env.*
+.claude

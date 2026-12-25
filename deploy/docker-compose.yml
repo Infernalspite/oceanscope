@@ -18,6 +18,40 @@ services:
       timeout: 5s
       retries: 20
 
+  app:
+    image: oceanscope
+    build:
+      context: ..
+      dockerfile: deploy/platform/Dockerfile
+    ports:
+      # reachable from this machine only; put a reverse proxy with sign-in in front to share it
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    environment:
+      # only needed for the ocean assistant
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OCEANSCOPE_ASSISTANT_MODEL: ${OCEANSCOPE_ASSISTANT_MODEL:-}
+    volumes:
+      - ../data:/app/data
+      - ../reports:/app/reports
+    restart: unless-stopped
+
+  # near-real-time ingestion and daily inference: docker compose --profile operate up -d
+  operate:
+    image: oceanscope
+    profiles: ["operate"]
+    command: ["python", "scripts/operate.py", "--every-hours", "24"]
+    environment:
+      COPERNICUSMARINE_SERVICE_USERNAME: ${COPERNICUSMARINE_SERVICE_USERNAME:-}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${COPERNICUSMARINE_SERVICE_PASSWORD:-}
+      EARTHDATA_USERNAME: ${EARTHDATA_USERNAME:-}
+      EARTHDATA_PASSWORD: ${EARTHDATA_PASSWORD:-}
+    volumes:
+      - ../data:/app/data
+      - ../reports:/app/reports
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
   processing:
     image: oceanscope-processing
     build: ./processing

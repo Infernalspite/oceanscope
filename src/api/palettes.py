@@ -16,11 +16,18 @@ PALETTES = {
     "speed": [[255, 253, 205], [215, 207, 107], [141, 174, 48], [53, 141, 32], [11, 103, 50], [23, 66, 47],
               [23, 35, 19]],
     "gray": [[20, 20, 20], [240, 240, 240]],
+    "status": [[62, 84, 106], [230, 60, 50], [240, 200, 60], [140, 140, 140]],
+    "heat": [[62, 84, 106], [255, 204, 0], [255, 105, 0], [200, 0, 0], [90, 0, 0]],
 }
 SIGNED = ("anomaly", "sea_level", "u", "v", "wind_u", "wind_v")
 
 
+CLASSES = {"events": ("status", 3), "heatwave": ("heat", 4)}  # layers of classes: palette, highest code
+
+
 def default_palette(variable: str) -> str:
+    if variable in CLASSES:
+        return CLASSES[variable][0]
     if variable in SIGNED:
         return "balance"
     if variable in ("salinity", "sss"):
@@ -31,6 +38,8 @@ def default_palette(variable: str) -> str:
 
 
 def default_range(values: np.ndarray, variable: str) -> tuple[float, float]:
+    if variable in CLASSES:
+        return 0.0, float(CLASSES[variable][1])
     finite = values[np.isfinite(values)]
     if not finite.size:
         return 0.0, 1.0
