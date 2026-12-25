@@ -41,8 +41,9 @@ def counts(scores: pd.DataFrame, models: list[str]) -> str:
 
 
 def write(name: str, title: str, tables: dict[str, pd.DataFrame], notes: list[str],
-          folder: Path = REPORTS) -> Path:
+          folder: Path | None = None) -> Path:
     """`reports/<name>.md` with the main tables and `<name>.csv` with every group and metric."""
+    folder = folder or REPORTS
     folder.mkdir(parents=True, exist_ok=True)
     scores = combine(tables)
     models = list(tables)

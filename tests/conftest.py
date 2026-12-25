@@ -85,12 +85,12 @@ class World:
 
 
 def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
-    """A few hundred float profiles cut from the 2021 field, with measurement noise."""
+    """A few hundred float profiles a year cut from the fields, with measurement noise."""
     rng = np.random.default_rng(seed)
     domain, water = small_domain(), small_water()
-    data = fields[2021]
     rows = []
-    for number in range(400):
+    for year, number in ((y, n) for y in YEARS for n in range(400)):
+        data = fields[year]
         day = int(rng.integers(40, 360))
         i, j = int(rng.integers(1, ROWS)), int(rng.integers(0, COLUMNS))
         platform = str(2900000 + number % 25)
@@ -98,7 +98,7 @@ def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
         t = np.where(water[:, i, j], t, np.nan)
         from oceandata import profiles
 
-        row = {"source": "argo", "platform": platform, "cycle": number,
+        row = {"source": "argo", "platform": platform, "cycle": number + 1000 * (year - 2010),
                "time": pd.Timestamp(data["days"][day]) + pd.Timedelta(hours=6),
                "lat": float(domain.lat[i]), "lon": float(domain.lon[j]), "mode": "D", "region": "arabian_sea",
                "scoring": profiles.scoring_float(platform), "max_depth": 1000.0, "has_salinity": True}
@@ -111,8 +111,8 @@ def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def world(tmp_path_factory):
     """The synthetic ocean, with the project modules pointed at it for the whole test session."""
-    from aquadepth import baselines, data, finetune, nets, train
-    from modelmatch import evaluate, metrics
+    from aquadepth import baselines, correction, data, finetune, nets, train
+    from modelmatch import evaluate, experiment2, metrics, report
     from oceandata import indices, masks, process, profiles
 
     root = tmp_path_factory.mktemp("ocean")
@@ -131,10 +131,11 @@ def world(tmp_path_factory):
     patch.setattr(data, "CACHE", root / "cache")
     patch.setattr(baselines, "MODELS", root / "models")
     patch.setattr(data, "config", lambda: config)
+    patch.setattr(report, "REPORTS", root / "reports")
     patch.setattr(data, "training_years", lambda: [2010, 2011])
-    for module in (data, baselines, evaluate, metrics, masks, nets, train, finetune):
+    for module in (data, baselines, evaluate, metrics, masks, nets, train, finetune, correction, experiment2):
         patch.setattr(module, "load_domain", small_domain, raising=False)
-    for module in (data, baselines, evaluate, train):
+    for module in (data, baselines, evaluate, train, correction):
         patch.setattr(module, "seafloor_mask", small_water)
     patch.setattr(masks, "seafloor_mask", small_water)
     months = pd.date_range("2009-01-15", "2023-12-15", freq="MS") + pd.Timedelta(days=14)

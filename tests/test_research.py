@@ -1,7 +1,6 @@
 """Hybrid encoder, masked pretraining, physics terms, fine-tuning and the experiment record."""
 
 import numpy as np
-import pandas as pd
 import torch
 
 from aquadepth import data, finetune, hybrid, physics, pretrain, registry, train
@@ -70,13 +69,8 @@ def test_pretrained_hybrid_trains_finetunes_and_is_recorded(world, cubes, monkey
     day = cubes.validation.days()[7]
     assert model.embedding(model.cubes([2021]), day).shape == (8, 3, 4)
 
-    # training floats: none of the synthetic profiles are in the training years, so make some
-    floats = world.profiles.assign(time=world.profiles.time - pd.DateOffset(years=11))
-    floats = floats[~floats.scoring]
-    floats = floats.assign(i=((floats.lat - 10.125) / 0.25).round().astype(int),
-                           j=((floats.lon - 60.125) / 0.25).round().astype(int))
-    floats = floats.assign(day=floats.time.to_numpy().astype("datetime64[D]"),
-                           year=floats.time.dt.year).reset_index(drop=True)
+    floats = finetune.training_profiles()
+    assert len(floats) > 100 and not floats.scoring.any() and floats.year.max() == 2011
     tuned = finetune.finetune(model, floats, epochs=1, log=lambda *_: None)
     assert tuned.variant == "vit_pretrained_argo" and tuned.path().exists()
     experiments.freeze()
