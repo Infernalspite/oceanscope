@@ -68,7 +68,11 @@ def extended(world):
         world.store("bgc_chl", year, {"chl": chlorophyll})
     table = float_table(world)
 
+    stand_in = profiles.load_profiles
+
     def load(sources=("argo",), start=None, end=None, folder=None):
+        if folder is not None:
+            return stand_in(sources, start, end, folder)
         chosen = (table.time >= pd.Timestamp(start or "1990-01-01")) & (
             table.time < pd.Timestamp(end or "2100-01-01") + pd.Timedelta(days=1))
         return table[chosen].reset_index(drop=True)

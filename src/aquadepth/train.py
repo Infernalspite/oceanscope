@@ -198,6 +198,11 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
     return {"best": best, "history": history}
 
 
+def file_state(path: Path) -> str:
+    """Tells one saved version of a model file from another."""
+    return f"{path.stat().st_mtime_ns}-{path.stat().st_size}" if path.exists() else "unsaved"
+
+
 class GridModel(Model):
     """A trained gridded network with everything needed to apply it."""
 
@@ -255,6 +260,8 @@ class GridModel(Model):
                     "channels": self.channels, "inputs": self.inputs, "scale": torch.from_numpy(self.scale),
                     "history": self.history,
                     "network": {k: v.cpu() for k, v in self.network.state_dict().items()}}, path)
+        if path == self.path():
+            self.loaded_state = file_state(path)
 
     @classmethod
     def load(cls, path: Path):
@@ -265,6 +272,7 @@ class GridModel(Model):
         model.scale = stored["scale"].numpy()
         model.network = model.build(model.inputs)
         model.network.load_state_dict(stored["network"])
+        model.loaded_state = file_state(path)
         return model
 
     def cubes(self, years: list[int]) -> data.Cubes:

@@ -9,14 +9,15 @@ import hashlib
 import numpy as np
 
 from aquadepth import data
+from aquadepth.train import file_state
 from oceandata.runner import DATA
 
 FOLDER = DATA / "predictions"
 
 
 def stamp(model, year: int) -> str:
-    weights = model.path()
-    state = f"{weights.stat().st_mtime_ns}-{weights.stat().st_size}" if weights.exists() else "unsaved"
+    # of the weights actually held: the file may have been replaced since a long-running service read it
+    state = getattr(model, "loaded_state", None) or file_state(model.path())
     meta = data.CACHE / f"year_{year}.json"
     state += meta.read_text(encoding="utf-8") if meta.exists() else ""
     quantity = getattr(model, "settings", {}).get("target")

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from aquadepth import baselines, correction, registry, train, uncertainty
+from aquadepth import baselines, correction, predictions, registry, train, uncertainty
 from modelmatch import evaluate, release, report
 
 CNN = {"width": 8, "blocks": 2, "patch": 12, "batch": 4, "accumulate": 1, "epochs": 1, "steps_per_epoch": 20,
@@ -43,8 +43,12 @@ def test_release(world, cubes, monkeypatch, tmp_path):
 
     assert release.open_sealed(manifest) == "final_sealed"
     assert release.open_sealed(manifest) == "final_sealed"  # the same release may be run again
+    held = registry.default_model()  # as a running service would hold it
+    before = predictions.stamp(held, 2021)
     model.network.heads.read.bias.data += 0.1
     model.save()
+    # the service still holds the old weights, so what it works out must not be filed under the new ones
+    assert predictions.stamp(held, 2021) == before != predictions.stamp(registry.default_model(), 2021)
     with pytest.raises(release.ReleaseError, match="released_seed0.pt"):
         release.verify()
     other = release.freeze()

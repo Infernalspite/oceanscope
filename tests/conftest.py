@@ -168,11 +168,16 @@ def world(tmp_path_factory):
     patch.setattr(indices, "oni", lambda: wave)
     patch.setattr(indices, "dmi", lambda: wave * 0.5)
     patch.setattr(indices, "bathymetry", lambda: np.full((ROWS, COLUMNS), 2000.0, "float32"))
-    patch.setattr(profiles, "load_profiles",
-                  lambda sources=("argo",), start=None, end=None, folder=None: table[
-                      (table.time >= pd.Timestamp(start or "1990-01-01"))
-                      & (table.time < pd.Timestamp(end or "2100-01-01") + pd.Timedelta(days=1))
-                  ].reset_index(drop=True))
+    real_load = profiles.load_profiles
+
+    def synthetic_floats(sources=("argo",), start=None, end=None, folder=None):
+        if folder is not None:  # a test that brings its own tables reads them for real
+            return real_load(sources, start, end, folder)
+        wanted = (table.time >= pd.Timestamp(start or "1990-01-01")) & (
+            table.time < pd.Timestamp(end or "2100-01-01") + pd.Timedelta(days=1))
+        return table[wanted].reset_index(drop=True)
+
+    patch.setattr(profiles, "load_profiles", synthetic_floats)
 
     result = World(root, fields, table, config)
     for year in YEARS:
