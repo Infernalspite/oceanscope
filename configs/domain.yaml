@@ -1,0 +1,5 @@
+name: north_indian_ocean
+latitude: {min: 5.0, max: 30.0}
+longitude: {min: 45.0, max: 105.0}
+resolution_deg: 0.25
+depths_m: [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000]

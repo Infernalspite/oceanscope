@@ -4,10 +4,11 @@ An AI-powered 3D ocean intelligence platform that reconstructs subsurface temper
 
 *Seeing below the surface with AI.*
 
-> **Current state:** planning. No data has been downloaded and no model has been built yet.
+> **Current state:** setup is complete. A small sample has been downloaded from every data source; no model has been built yet.
 
 ## Documents
 
+- [docs/setup.md](docs/setup.md): how to set up the environment
 - [build.md](build.md): phased build plan
 - [ideation-expanded.md](ideation-expanded.md): concept, scientific decisions, research questions
 - [docs/datasets.md](docs/datasets.md): every dataset, coverage and access
@@ -17,7 +18,7 @@ An AI-powered 3D ocean intelligence platform that reconstructs subsurface temper
 
 | Phase | Name | Status | Tracking |
 |---|---|---|---|
-| 0 | Setup | In progress | [#1](https://github.com/Infernalspite/oceanscope/issues/1) |
+| 0 | Setup | Done | [#1](https://github.com/Infernalspite/oceanscope/issues/1) |
 | 1 | OceanData: multisource integration | Not started | [#2](https://github.com/Infernalspite/oceanscope/issues/2) |
 | 2 | ModelMatch and baselines | Not started | [#3](https://github.com/Infernalspite/oceanscope/issues/3) |
 | 3 | AquaDepth CNN baseline | Not started | [#4](https://github.com/Infernalspite/oceanscope/issues/4) |

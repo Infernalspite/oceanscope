@@ -1,6 +1,16 @@
 # Datasets
 
-Coverage was checked on 25 December 2026 from public catalogue metadata. **No data has been downloaded yet.** Sources marked "account" are listed and reachable, but a download is untested until accounts are set up.
+Coverage was checked on 25 December 2026 from public catalogue metadata. **Every source has returned a sample** (one day, or one file), through `scripts/fetch_samples.py`. No training data has been downloaded yet.
+
+Notes from the sample downloads:
+- INCOIS ERDDAP sends an incomplete certificate chain. Python needs the `truststore` package to verify it through the operating system.
+- On the sample day (10 May 2023) these had gaps, counting land cells as gaps: SMOS salinity had values in about 5% of cells, MODIS chlorophyll in 9%, and one Metop-B ASCAT pass in 18%. Salinity needs SMAP and multi-day windows beside SMOS.
+- ASCAT is split by satellite: the Metop-A datasets cover 2007 to November 2021, Metop-B starts in 2019. Training years need Metop-A.
+- The 0.25° version of the gap-filled Copernicus wind stops in 2009. Use the 0.125° version, which starts in 2007.
+- The Copernicus near-real-time sea level, SST and wind datasets only reach back to 2024.
+- Gliders are rare here: the in-situ file index shows two glider files wholly inside the area, from 2021 onwards.
+- The in-situ file index cannot be trusted by its boxes alone. Ship files that cross the dateline appear to lie inside the area, so positions have to be checked in each file.
+- OSCAR grids are ordered (time, longitude, latitude), unlike the others.
 
 ## Named in the ideation
 
@@ -13,7 +23,7 @@ Coverage was checked on 25 December 2026 from public catalogue metadata. **No da
 | DUACS | Sea level anomaly input | Copernicus `SEALEVEL_GLO_PHY_L4_MY_008_047` | 1993 → 2026-05 | Copernicus account |
 | OSCAR | Current U/V input | PO.DAAC `OSCAR_L4_OC_FINAL_V2.0`, `..._INTERIM_V2.0` | 1993 → 2026-12 | Earthdata |
 | CCMP | Wind input | PO.DAAC `CCMP_WINDS_10M6HR_L4_V3.1` | 1993 → 2026-10 | Earthdata |
-| ASCAT | Second wind source | Copernicus `WIND_GLO_PHY_L3_MY_012_005` | to 2026-08 | Copernicus account |
+| ASCAT | Second wind source | Copernicus `WIND_GLO_PHY_L3_MY_012_005` | 2007 → 2026-08 | Copernicus account |
 | ASCAT (INCOIS) | Cross-check | INCOIS ERDDAP `ascat_daily_datasets` | 2007-03 → 2023-05 | Open |
 | GLORYS12V1 | Training target; T, S, U, V layers | Copernicus `GLOBAL_MULTIYEAR_PHY_001_030` | 1993 → 2026-11 | Copernicus account |
 | Argo | Fine-tune, correct, validate | `data-argo.ifremer.fr` | 2000s → now | Open |
@@ -28,6 +38,7 @@ Coverage was checked on 25 December 2026 from public catalogue metadata. **No da
 
 | Dataset | Use | Source / ID | Access |
 |---|---|---|---|
+| Copernicus gap-filled wind | Complete wind fields, 2007 on | `WIND_GLO_PHY_L4_MY_012_006` | Copernicus account |
 | Copernicus ocean colour | Gap-filled chlorophyll | `OCEANCOLOUR_GLO_BGC_L4_MY_009_104` | Copernicus account |
 | Biogeochemistry reanalysis | Subsurface chlorophyll target | `GLOBAL_MULTIYEAR_BGC_001_029` | Copernicus account |
 | In-situ profiles | Gliders and CTD | `INSITU_GLO_PHYBGCWAV_DISCRETE_MYNRT_013_030` | Copernicus account |
@@ -38,7 +49,7 @@ Coverage was checked on 25 December 2026 from public catalogue metadata. **No da
 
 ## Size
 
-Global daily files are large: MUR about 660 MB, OSCAR 32 MB, CCMP 24 MB. For 2010–2025, MUR alone would be about 3.9 TB as full files, so these are **subset on the server** to the North Indian Ocean.
+Global daily files are large: MUR about 700 MB, OSCAR 32 MB, CCMP 32 MB. For 2010–2025, MUR alone would be about 4 TB as full files, so only the North Indian Ocean part of each file is read.
 
 ## Prerequisites
 
