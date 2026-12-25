@@ -134,13 +134,17 @@ def open_sealed(manifest: dict, reproducing: bool = False) -> str:
 def predictors_for(years: list[int]) -> dict:
     """The released model, the fitted baselines and the reference products."""
     model = registry.default_model()
+    if model is None:
+        raise ReleaseError("no model fitted to the current input statistics; train it first")
     plain = data.Cubes(years)
     found = {"aquadepth": model.predictor(model.cubes(years))}
     for name, baseline in baselines.BASELINES.items():
         if name == "climatology":
             found[name] = baseline().predictor(plain)
         elif baseline.path().exists():
-            found[name] = baseline.load().predictor(plain)
+            loaded = baseline.load()
+            if not data.statistics_changed(getattr(loaded, "fitted_on", None)):
+                found[name] = loaded.predictor(plain)
     return found | evaluate.references()
 
 

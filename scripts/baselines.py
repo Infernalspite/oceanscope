@@ -34,6 +34,9 @@ def main() -> int:
     if args.no_fit:
         for name in args.models:
             models[name] = baselines.BASELINES[name].load()
+            if data.statistics_changed(getattr(models[name], "fitted_on", None)):
+                print(f"{name} was fitted with other input scaling; run without --no-fit to fit it again.")
+                return 1
     else:
         train = data.Cubes(data.training_years())
         days = train.split_days("train")

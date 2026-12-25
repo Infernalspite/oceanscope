@@ -33,6 +33,9 @@ def saved_baselines(cubes, names=("climatology", "ridge")) -> dict:
             found[name] = (model(), cubes)
         elif model.path().exists():
             loaded = model.load()
+            if data.statistics_changed(getattr(loaded, "fitted_on", None)):
+                print(f"{name}: fitted with other input scaling; run scripts/baselines.py again", flush=True)
+                continue
             # a saved model only fits cubes with the same number of inputs
             if name != "ridge" or loaded.weights.shape[1] == data.Cubes(cubes.years[-1:]).size + 1:
                 found[name] = (loaded, data.Cubes(sorted(cubes.requested)))

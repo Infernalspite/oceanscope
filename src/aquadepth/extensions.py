@@ -25,7 +25,10 @@ def model_file(name: str) -> str:
 def load(name: str):
     """The trained reconstruction of this quantity, or None before it exists."""
     path = baselines.MODELS / model_file(name)
-    return registry.load("cnn", path.name) if path.exists() else None
+    if not path.exists():
+        return None
+    model = registry.load("cnn", path.name)
+    return None if data.statistics_changed(model.settings.get("fitted_on")) else model
 
 
 def train(name: str, log=print, **overrides):

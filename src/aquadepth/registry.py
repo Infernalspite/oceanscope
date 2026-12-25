@@ -6,7 +6,7 @@ Phase 5 write that file; until then the first trained network found is used.
 
 import json
 
-from aquadepth import baselines
+from aquadepth import baselines, data
 
 
 def families() -> dict:
@@ -32,6 +32,16 @@ def set_default(family: str, file: str) -> None:
 
 
 def default_model():
+    """The model the platform uses, or None when there is none that fits the current input statistics."""
+    model = _chosen_model()
+    if model is not None and data.statistics_changed(model.settings.get("fitted_on")):
+        print(f"{model.variant}: fitted with other input scaling than the current statistics; train it again",
+              flush=True)
+        return None
+    return model
+
+
+def _chosen_model():
     chosen = baselines.MODELS / "default.json"
     if chosen.exists():
         stored = json.loads(chosen.read_text(encoding="utf-8"))

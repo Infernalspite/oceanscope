@@ -145,7 +145,15 @@ def training_years() -> list[int]:
 def training_record(cubes: "Cubes", days) -> dict:
     """What a model was fitted on, kept with the model so that its scores can say so."""
     return {"first": str(days[0]), "last": str(days[-1]), "days": len(days),
-            "missing": cubes.describe()["unavailable"]}
+            "missing": cubes.describe()["unavailable"], "statistics": cubes.stats["meta"]["fingerprint"]}
+
+
+def statistics_changed(record: dict | None) -> bool:
+    """Whether a model was fitted with other input scaling than the cubes have now. Its output would then
+    be wrong without any error, so it must not be used."""
+    if not record or "statistics" not in record or not (CACHE / "stats.json").exists():
+        return False
+    return record["statistics"] != statistics()["meta"]["fingerprint"]
 
 
 def training_notes(record: dict | None) -> list[str]:

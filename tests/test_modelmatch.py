@@ -3,7 +3,7 @@
 import numpy as np
 
 from aquadepth import baselines, data
-from modelmatch import evaluate, metrics, report
+from modelmatch import compare, evaluate, metrics, report
 from modelmatch.splits import load_splits
 
 
@@ -111,3 +111,15 @@ def test_scores_say_when_the_training_period_is_incomplete(cubes):
     assert any(line.startswith("**Preliminary:**") for line in data.training_notes(record))
     assert not any("Preliminary" in line for line in data.training_notes({**record, "days": 4018}))
     assert "fit it again" in data.training_notes(None)[0]
+
+
+def test_a_model_fitted_with_other_input_scaling_is_not_scored(world, cubes):
+    days = cubes.train.split_days("train")
+    record = data.training_record(cubes.train, days)
+    assert not data.statistics_changed(record) and not data.statistics_changed(None)
+    ridge = baselines.Ridge(alpha=1.0).fit(cubes.train, days)
+    for fitted_on, used in ((record, True), ({**record, "statistics": "older"}, False)):
+        ridge.fitted_on = fitted_on
+        ridge.save()
+        assert ("ridge" in compare.saved_baselines(cubes.validation)) is used
+    ridge.path().unlink()
