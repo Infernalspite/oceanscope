@@ -1,0 +1,67 @@
+# Guided tours of the public outreach mode. Each step sets the view; missing keys keep what is shown.
+# view: globe | block | map. depth in metres. camera: [longitude, latitude, height in km] on the globe.
+- id: two-seas
+  title: "Two seas, one ocean"
+  summary: "Why the Arabian Sea and the Bay of Bengal behave so differently."
+  steps:
+    - title: "The North Indian Ocean"
+      text: "India splits it into two very different seas: the Arabian Sea in the west and the Bay of Bengal in the east."
+      view: globe
+      variable: temperature
+      source: glorys
+      depth: 0
+      camera: [75, 14, 6000]
+    - title: "A salty sea and a fresh bay"
+      text: "Great rivers and monsoon rain pour into the Bay of Bengal, so its surface is far fresher than the Arabian Sea, where evaporation concentrates the salt."
+      view: map
+      variable: salinity
+      source: glorys
+      depth: 0
+    - title: "Below the surface"
+      text: "Slide down to 100 metres. The warm water that looks alike on top is very different underneath, and this is what satellites cannot see directly."
+      view: block
+      variable: temperature
+      source: glorys
+      depth: 100
+- id: cyclone-wake
+  title: "What a cyclone leaves behind"
+  summary: "Cyclone Tauktae crossed the Arabian Sea in May 2021."
+  steps:
+    - title: "Fuel"
+      text: "Cyclones draw their strength from warm water. Heat above 26 degrees is the fuel they can reach."
+      view: map
+      variable: tchp
+      source: glorys
+      date: "2021-05-12"
+    - title: "The storm passes"
+      text: "Strong winds stir cold water up from below."
+      view: map
+      variable: temperature
+      source: glorys
+      depth: 0
+      date: "2021-05-18"
+    - title: "The wake"
+      text: "The difference from the usual temperature shows a cool trail where the storm went."
+      view: map
+      variable: anomaly
+      source: glorys
+      depth: 0
+      date: "2021-05-19"
+- id: floats
+  title: "Robots that dive"
+  summary: "Argo floats measure what satellites cannot."
+  steps:
+    - title: "White dots"
+      text: "Each dot is a float that dived to 2000 metres and rose again, measuring temperature and salt. Click one to see its profile."
+      view: map
+      variable: temperature
+      source: glorys
+      depth: 0
+      argo: true
+    - title: "How sure are we?"
+      text: "Where floats are few, the estimate under the surface is less certain. The uncertainty layer shows where."
+      view: map
+      variable: uncertainty
+      source: aquadepth
+      depth: 100
+      argo: true

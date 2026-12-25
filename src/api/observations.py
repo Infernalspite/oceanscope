@@ -7,8 +7,17 @@ from oceandata import profiles
 
 KINDS = {
     "argo": ("argo",), "incois_floats": ("incois_floats",), "ctd": ("ct", "bo", "xb", "sm", "ml", "xx", "tx"),
-    "glider": ("gl",), "mooring": ("mo",),
+    "glider": ("gl",), "mooring": ("mo",), "bgc": ("bgc",),
 }
+
+
+def _deepest(table: pd.DataFrame) -> np.ndarray:
+    """Deepest level with any biogeochemical value, for tables without a max_depth column."""
+    depths = np.asarray(profiles.depths(), "float64")
+    present = np.zeros((len(table), len(depths)), bool)
+    for short in profiles.BGC_NAMES.values():
+        present |= np.isfinite(table[[f"{short}{int(z)}" for z in depths]].to_numpy("float64"))
+    return np.where(present, depths, 0.0).max(axis=1)
 
 
 class Observations:
@@ -36,9 +45,10 @@ class Observations:
                     continue
                 chosen = table[(table.time >= first) & (table.time < last)]
                 chosen = chosen.sort_values("time", ascending=False).head(limit)
+                deepest = chosen.max_depth if "max_depth" in chosen else _deepest(chosen)
                 out += [{"kind": kind, "table": name, "platform": r.platform, "cycle": int(r.cycle),
                          "time": r.time.isoformat(), "lat": float(r.lat), "lon": float(r.lon),
-                         "max_depth": float(r.max_depth)} for r in chosen.itertuples()]
+                         "max_depth": float(z)} for r, z in zip(chosen.itertuples(), deepest)]
         return out[:limit]
 
     def profile(self, table_name: str, platform: str, cycle: int) -> dict | None:
@@ -49,6 +59,14 @@ class Observations:
         if chosen.empty:
             return None
         row = chosen.iloc[0]
+        if "region" not in row:  # a biogeochemical profile: show the temperature of the same dive
+            physical = self.profile("argo", platform, cycle)
+            if physical is not None:
+                return physical
+            blank = [None] * len(profiles.depths())
+            return {"platform": platform, "cycle": cycle, "time": row.time.isoformat(), "lat": float(row.lat),
+                    "lon": float(row.lon), "region": "", "depths": list(profiles.depths()),
+                    "temperature": blank, "salinity": blank}
         clean = lambda values: [None if not np.isfinite(v) else round(float(v), 3) for v in values]
         return {"platform": platform, "cycle": cycle, "time": row.time.isoformat(), "lat": float(row.lat),
                 "lon": float(row.lon), "region": row.region, "depths": list(profiles.depths()),

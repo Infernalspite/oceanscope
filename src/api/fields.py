@@ -60,6 +60,18 @@ LAYERS = [
     _layer("chlorophyll_surface", "satellite", "Satellite chlorophyll", "mg/m³", "ocean_colour", "logchl",
            depth=False, log10=True),
 ]
+# computed from the layers above: they appear once what they need exists
+DERIVED = {"d20": "Depth of 20 °C", "d26": "Depth of 26 °C", "tchp": "Cyclone heat potential",
+           "ohc300": "Heat content 0-300 m", "ild": "Isothermal layer depth", "mld": "Mixed layer depth",
+           "thermocline": "Thermocline depth"}
+UNITS = {"tchp": "kJ/cm²", "ohc300": "GJ/m²"}
+for _source, _name in (("aquadepth", "AquaDepth"), ("glorys", "GLORYS12"), ("climatology", "climatology")):
+    LAYERS += [_layer(key, _source, f"{label} ({_name})", UNITS.get(key, "m"), depth=False)
+               for key, label in DERIVED.items() if key != "mld" or _source == "glorys"]
+LAYERS += [_layer("uncertainty", "aquadepth", "Half-width of the 90% interval", "°C")]
+for _source, _name in (("aquadepth", "AquaDepth"), ("glorys", "GLORYS12")):
+    LAYERS += [_layer("events", _source, f"Unusual conditions ({_name})", "status", depth=False),
+               _layer("heatwave", _source, f"Marine heatwave category ({_name})", "category")]
 BY_KEY = {(layer.variable, layer.source): layer for layer in LAYERS}
 
 
@@ -72,7 +84,9 @@ class Fields:
         self._keep = keep
         self._lock = threading.Lock()
         self._model = None
-        self.providers: dict = {}  # extra (variable, source) -> function(day), added by other phases
+        self._analysis = None
+        self._calibrated = None
+        self.providers: dict = {}  # extra (variable, source) -> function(day), added by plug-ins
 
     # -- which days exist --
     def _store_days(self, store: str) -> np.ndarray:
@@ -90,6 +104,14 @@ class Fields:
         layer = BY_KEY[(variable, source)]
         if layer.store:
             return self._store_days(layer.store)
+        nothing = np.array([], "datetime64[D]")
+        if variable in DERIVED:
+            days = self.days("temperature", source)
+            return days if variable != "mld" else days[np.isin(days, self._store_days("glorys_so"))]
+        if variable == "uncertainty":
+            return self.days("temperature", source) if self.calibrated() is not None else nothing
+        if variable in ("events", "heatwave"):
+            return self.days("temperature", source) if self.analysis() is not None else nothing
         if source == "climatology" or source == "glorys":
             return self._store_days("glorys_thetao")
         model = self.model()
@@ -126,6 +148,80 @@ class Fields:
             self._model = registry.default_model()
         return self._model
 
+    def analysis(self):
+        """The fitted anomaly detectors, or None before scripts/anomaly.py has run."""
+        from oceananomaly import analysis, baseline
+
+        if self._analysis is None and (baseline.FOLDER / "meta.json").exists():
+            self._analysis = analysis.Analysis()
+        return self._analysis
+
+    def calibrated(self):
+        """The calibrated uncertainty method, or None before scripts/uncertainty.py has run."""
+        from aquadepth import uncertainty
+
+        if self._calibrated is None:
+            self._calibrated = uncertainty.load()
+        return self._calibrated
+
+    def interval(self, day: np.datetime64) -> dict | None:
+        """{"centre", "low", "high"} of the AquaDepth estimate."""
+        key = ("interval", "aquadepth", day)
+        with self._lock:
+            if key in self._cache:
+                return self._cache[key]
+        chosen = self.calibrated()
+        found = None if chosen is None else chosen.field(day)
+        if found is not None:
+            with self._lock:
+                self._cache[key] = found
+        return found
+
+    def unusual(self, source: str, day: np.datetime64, detector: str | None = None) -> dict | None:
+        """What the detectors say about one day of one source."""
+        from aquadepth import data
+        from oceananomaly import series
+
+        analysis = self.analysis()
+        model = self.model()
+        if analysis is None or (source == "aquadepth" and model is None):
+            return None
+        key = ("unusual", source, day, detector)
+        with self._lock:
+            if key in self._cache:
+                return self._cache[key]
+        read = series.reanalysis if source == "glorys" else series.reconstruction(model)
+        width = None
+        if source == "aquadepth" and (interval := self.interval(day)) is not None:
+            width = (interval["high"] - interval["low"]) / 2
+        try:
+            year = int(str(day)[:4])
+            cubes = data.Cubes([year]) if year in data.cached_years() else None
+            found = analysis.day(day, read, detector, width, cubes)
+        except LookupError:
+            return None
+        with self._lock:
+            self._cache[key] = found
+            while len(self._cache) > self._keep:
+                self._cache.popitem(last=False)
+        return found
+
+    def _computed(self, variable: str, source: str, day: np.datetime64) -> np.ndarray | None:
+        """Layers that are worked out from others."""
+        if variable == "uncertainty":
+            found = self.interval(day)
+            return None if found is None else ((found["high"] - found["low"]) / 2).astype("float32")
+        if variable in ("events", "heatwave"):
+            found = self.unusual(source, day)
+            return None if found is None else found["status" if variable == "events" else "heatwave"]
+        from oceantime import products
+
+        temperature = self.get("temperature", source, day)
+        salinity = self.get("salinity", "glorys", day) if variable == "mld" else None
+        if temperature is None or (variable == "mld" and salinity is None):
+            return None
+        return products.compute(temperature, salinity, names=[variable])[variable]
+
     def _from_store(self, store: str, name: str, day: np.datetime64) -> np.ndarray | None:
         path = process.store_path(store, int(str(day)[:4]))
         if not path.exists():
@@ -155,6 +251,8 @@ class Fields:
         if (variable, source) in self.providers:
             return self.providers[(variable, source)](day)
         layer = BY_KEY[(variable, source)]
+        if variable in DERIVED or variable in ("uncertainty", "events", "heatwave"):
+            return self._computed(variable, source, day)
         if variable == "anomaly":
             temperature, normal = self.get("temperature", source, day), self.climatology(day)
             return None if temperature is None or normal is None else temperature - normal

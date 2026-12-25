@@ -13,10 +13,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from api import explanations, observations
+from api import dap, explanations, observations, ogc, platform
 from api.fields import BY_KEY, Fields, cell, great_circle_km
 from oceandata.domain import load_domain
 from oceandata.masks import DEMONSTRATION, REGIONS, region_grid, seafloor_mask
+from oceandata.readers import load_plugins
 from oceandata.runner import ROOT
 
 NOTICE = "Research support only. Not an operational forecast or advisory."
@@ -48,7 +49,8 @@ def parse_day(text: str) -> np.datetime64:
 def create_app(fields: Fields | None = None) -> FastAPI:
     fields = fields or Fields()
     insitu = observations.Observations()
-    app = FastAPI(title="OceanScope", description=NOTICE, version="0.4")
+    load_plugins()
+    app = FastAPI(title="OceanScope", description=NOTICE, version="1.0")
     app.add_middleware(GZipMiddleware, minimum_size=10_000)
     app.state.fields = fields
 
@@ -212,6 +214,10 @@ def create_app(fields: Fields | None = None) -> FastAPI:
     @app.get("/api/embedding")
     def embedding():
         return explanations.embedding_points()
+
+    app.include_router(platform.router(fields))
+    app.include_router(dap.router(fields))
+    app.include_router(ogc.router(fields))
 
     web = ROOT / "web" / "dist"
     if web.exists():
