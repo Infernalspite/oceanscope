@@ -12,8 +12,8 @@ Detail: [ideation-expanded.md](ideation-expanded.md) (reasoning), [docs/datasets
 Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and no model has been trained on real data. `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
 
 Checked on 25 December:
-- Whole test suite in the project, with real data present: 126 passed, 1 skipped. Earlier runs had failures from the test setup's fake ocean leaking into other tests (fixed in `tests/conftest.py`).
-- The first real stores and the Argo table (38,902 profiles) pass the checks in `tests/test_data.py`.
+- Whole test suite in the project, with real data present: 139 passed, 1 skipped. Two leaks between test files were fixed on the way (`tests/conftest.py`).
+- The real stores and the Argo table pass the checks in `tests/test_data.py`.
 - A first real operating cycle fetched the recent Copernicus and Argo days and built the near-real-time stores. It stopped at the cube step (no training statistics yet; the code already skips that) and showed that NASA and SMOS days would never have been fetched (fixed, with one real day of each feed tried).
 - The data service and its map output (WMS) work on real GLORYS data for 2022.
 - The viewer's response types match what the service sends (compared by reading, not compiling).
@@ -37,16 +37,18 @@ Providers: `copernicus`, `inputs`, `nasa`, `mur`, `ascat`, `open`, `smos`, `inco
 
 On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, after one retry); the `mur` download was stopped and is left off (start it again only when a task needs MUR).
 
-The first real data is prepared: stores and daily cubes for 2015 to 2021 (`data/processed/`, `data/cache/`), with statistics from 1,903 training days (17 October 2015 to 31 December 2020; GLORYS before that is still downloading). Copernicus ocean colour is not there yet.
+The real data is prepared for 2010 to 2026 (`data/processed/`, `data/cache/`), with statistics from 3,984 of the 4,018 training days. Only Copernicus ocean colour has no training data yet.
 
-First baselines on real data, **preliminary** (RMSE in °C against 2021 Argo, 582 profiles from 24 floats; surface / 50-200 m): climatology 0.66 / 1.76, ridge 0.38 / 1.29, LightGBM 0.43 / 1.26, per-pixel network 0.45 / 1.30; GLORYS, which has the floats assimilated, 0.41 / 1.30. Full tables: `reports/baselines.md`. The float download now takes current floats first; rescore with `baselines.py --no-fit` after rebuilding the tables.
+Baselines on real data (RMSE in °C against 2021 Argo, 2,772 profiles from 65 floats; surface / 50-200 m): climatology 0.71 / 1.34, ridge 0.45 / 1.07, LightGBM 0.48 / 1.01, per-pixel network 0.48 / 1.04; GLORYS, which has the floats assimilated, 0.43 / 0.99. Full tables: `reports/baselines.md`.
 
-**GLORYS reads warmer than the floats at 100 m, and the gap widens:** +0.28 °C in 2016 (70 floats), +0.40 in 2019 (35), +0.79 in 2021 (24). The processing is not the cause: converted values match a native-resolution GLORYS file within 0.04 °C on average in every year. Whether the reanalysis or ageing float sensors are at fault is not known; compare newer floats once they are downloaded. The float correction of Phase 6 is meant for this kind of error.
+A saved model is refused once the input scaling has changed (new data in the training years), so fit baselines and networks after the same preparation. `prepare.py` and `train.py` refit the scaling when new data has arrived; `baselines.py` does not.
+
+**GLORYS reads warmer than the floats at 100 m, and the gap widens:** +0.28 °C in 2016 (91 floats), +0.33 in 2019 (63), +0.50 in 2021 (66). It is smaller in floats first seen from 2019 (+0.42 in 2021, against +0.66 in older ones) but does not go away, so ageing float sensors are at most part of it. An earlier figure of +0.79 came from a partly downloaded float set. The processing is not the cause: converted values match a native-resolution GLORYS file within 0.04 °C on average in every year. The float correction of Phase 6 is meant for this kind of error.
 
 Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
-1. `train.py cnn` once the GPU is free (the Phase 3 bar: at least 10% below climatology at 50-200 m, and below ridge). Every score table says when the training data was partial. When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise. A daily cycle has run cleanly from start to finish.
+1. `train.py cnn` once the GPU is free. The Phase 3 bar is at least 10% below climatology at 50-200 m and below ridge, which on today's tables means below 1.07 °C. On 25 December it was waiting in a background task for another program to leave the card (log: `data/logs/train_cnn.log`). When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise. A daily cycle has run cleanly from start to finish.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
