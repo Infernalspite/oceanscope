@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from api import dap, explanations, observations, ogc, platform
+from api import assistant, dap, explanations, observations, ogc, platform
 from api.fields import BY_KEY, Fields, cell, great_circle_km
 from oceandata.domain import load_domain
 from oceandata.masks import DEMONSTRATION, REGIONS, region_grid, seafloor_mask
@@ -218,6 +218,7 @@ def create_app(fields: Fields | None = None) -> FastAPI:
     app.include_router(platform.router(fields))
     app.include_router(dap.router(fields))
     app.include_router(ogc.router(fields))
+    app.include_router(assistant.router(fields))
 
     web = ROOT / "web" / "dist"
     if web.exists():

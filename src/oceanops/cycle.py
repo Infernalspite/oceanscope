@@ -42,6 +42,9 @@ def prepare(today: date, days: int, log) -> None:
         for source in STORES:
             log(f"store {source} {year}: {process.build(source, year)}")
     log(f"float tables: {profiles.build_tables()}")
+    if not (data.CACHE / "stats.json").exists():
+        log("cubes: skipped, no training statistics yet (scripts/prepare.py)")
+        return
     for year in years:
         log(f"cube {year}: {data.build_year(year)}")
 

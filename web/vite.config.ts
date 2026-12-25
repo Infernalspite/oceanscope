@@ -16,6 +16,7 @@ export default defineConfig({
     }),
   ],
   define: { CESIUM_BASE_URL: JSON.stringify("/cesium") },
-  server: { port: 5173, proxy: { "/api": "http://127.0.0.1:8000" } },
+  // the Host header is left as it is, so that the service sees uploads and questions come from its own page
+  server: { port: 5173, proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } } },
   build: { chunkSizeWarningLimit: 4000 },
 });

@@ -28,6 +28,7 @@ import { autoRange, defaultPalette, type Scale } from "./color";
 import Block3D, { type Cut } from "./components/Block3D";
 import ColorBar from "./components/ColorBar";
 import Cyclones from "./components/Cyclones";
+import Assistant from "./components/Assistant";
 import DataPanel from "./components/DataPanel";
 import Globe, { type Marker, type Track } from "./components/Globe";
 import { AnomalyPanel, EmbeddingPanel, ExplainPanel, NextFloatPanel, SeriesPanel, TrustPanel } from "./components/Insights";
@@ -35,8 +36,8 @@ import MapView from "./components/MapView";
 import { ColumnPanel, ProfilePanel, SectionPanel } from "./components/Panels";
 import Tours from "./components/Tour";
 
-type Tab = "point" | "events" | "history" | "data";
-const TABS: Record<Tab, string> = { point: "Point", events: "Events", history: "History", data: "Data" };
+type Tab = "point" | "events" | "history" | "data" | "ask";
+const TABS: Record<Tab, string> = { point: "Point", events: "Events", history: "History", data: "Data", ask: "Ask" };
 const KINDS = { argo: "Argo floats", ctd: "CTD and XBT", glider: "Gliders", mooring: "Moorings", bgc: "BGC floats" };
 const QUANTITIES: Record<string, string> = {
   temperature: "Temperature at depth",
@@ -560,6 +561,8 @@ function Viewer({ meta }: { meta: Meta }) {
               {embedding.value && <EmbeddingPanel points={embedding.value} />}
             </>
           )}
+          {/* kept mounted, so that the conversation survives a look at another tab */}
+          <Assistant hidden={tab !== "ask"} date={date} point={point} />
           {tab === "data" && (
             <DataPanel variable={variable} source={layer.source} date={date} depth={layer.depth ? depth : null} onShow={showUpload} />
           )}

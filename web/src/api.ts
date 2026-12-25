@@ -228,6 +228,28 @@ export async function send<T>(path: string, params: Params, body: Blob): Promise
   return (await check(await fetch(url(path, params), { method: "POST", body }))).json() as Promise<T>;
 }
 
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return (await check(response)).json() as Promise<T>;
+}
+
+/** One turn of the conversation with the ocean assistant. */
+export interface Turn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface Answer {
+  answer: string;
+  used: { tool: string; failed: boolean }[];
+  model: string;
+  notice: string;
+}
+
 /** A field made from a JSON list, with nulls as missing values. */
 export function toField(values: (number | null)[], shape: number[]): Field {
   const data = Float32Array.from(values, (v) => (v === null ? NaN : v));

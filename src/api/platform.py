@@ -1,4 +1,7 @@
-"""The rest of the platform: trust, anomalies, history, cyclones, next float, downloads, uploads, tours."""
+"""The rest of the platform: trust, anomalies, history, cyclones, next float, downloads, uploads, tours.
+
+The reports are plain functions, so that the web routes and the ocean assistant answer from the same code.
+"""
 
 from urllib.parse import urlsplit
 
@@ -31,9 +34,12 @@ def numbers(values) -> list:
 
 def parse_day(text: str) -> np.datetime64:
     try:
-        return np.datetime64(text, "D")
+        day = np.datetime64(text, "D")
     except ValueError:
         raise HTTPException(422, f"not a date: {text}") from None
+    if np.isnat(day):
+        raise HTTPException(422, f"not a date: {text}")
+    return day
 
 
 def position(lat: float, lon: float) -> tuple[int, int]:
@@ -41,6 +47,13 @@ def position(lat: float, lon: float) -> tuple[int, int]:
     if where is None or not seafloor_mask()[0][where]:
         raise HTTPException(404, "not a sea cell of the project area")
     return where
+
+
+def same_origin(request: Request) -> None:
+    """Accept a change only from this service's own pages: browsers attach Origin to cross-site posts."""
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).hostname != request.url.hostname:
+        raise HTTPException(403, "accepted from this service's own pages only")
 
 
 def nearest_float(lat: float, lon: float, day: np.datetime64, window: int = 10) -> dict | None:
@@ -78,110 +91,160 @@ def skill_by_depth(model, region: str) -> dict | None:
     return {"region": region, "rmse": numbers(rmse), "skill": numbers(skill), "floats": count}
 
 
+# ---------------------------------------------------------------- reports
+def temperature_of(fields: Fields, source: str):
+    """`day -> temperature field` of one source."""
+    if ("temperature", source) not in BY_KEY:
+        raise HTTPException(404, f"no temperature from {source}")
+    return lambda day: fields.get("temperature", source, day)
+
+
+def trust_report(fields: Fields, lat: float, lon: float, date: str) -> dict:
+    """How far the estimate at one position can be relied on."""
+    day, (i, j) = parse_day(date), position(lat, lon)
+    model = fields.model()
+    if model is None:
+        raise HTTPException(404, "no trained model yet")
+    out = {"date": str(day), "depths": list(load_domain().depths_m), "notice": NOTICE,
+           "nearest_float": nearest_float(lat, lon, day), "interval": None, "observed_share": None,
+           "skill": skill_by_depth(model, str(profiles.REGIONS[int(profiles.region_of(lat, lon))]))}
+    interval = fields.interval(day)
+    if interval is not None:
+        out["interval"] = {k: numbers(v[:, i, j]) for k, v in interval.items()}
+    year = int(str(day)[:4])
+    if year in data.cached_years():
+        out["observed_share"] = float(gating.observed_share(data.Cubes([year]), day)[i, j])
+    return out
+
+
+def anomaly_report(fields: Fields, date: str, source: str = "aquadepth", detector: str | None = None) -> dict:
+    """What is unusual on one day, counted over the sea cells."""
+    day = parse_day(date)
+    analysis = fields.analysis()
+    if analysis is None:
+        raise HTTPException(404, "the detectors have not been fitted (scripts/anomaly.py)")
+    if detector is not None and detector not in analysis.detectors:
+        raise HTTPException(422, f"detector must be one of {', '.join(analysis.detectors)}")
+    found = fields.unusual(source, day, detector)
+    if found is None:
+        raise HTTPException(404, f"nothing to analyse on {day} from {source}")
+    sea = int(seafloor_mask()[0].sum())
+    status = found["status"]
+    levels = load_domain().depths_m
+    category = found["heatwave"]
+    return {"date": str(day), "source": source, "detector": found["detector"], "sea_cells": sea,
+            "status": {name: int((status == code).sum()) for code, name in enumerate(gating.STATUS)},
+            "uncertainty_checked": found["uncertainty_checked"], "detectors": list(analysis.detectors),
+            "heatwave": {f"{z} m": {name: int((category[levels.index(z)] == code).sum())
+                                    for code, name in enumerate(heatwaves.CATEGORIES) if code}
+                         for z in (0, 50, 100, 200)},
+            "subsurface_warming_cells": int(found["warming"]["flag"].sum()),
+            "thermocline_shallower_cells": int((found["thermocline"]["score"] < -2).sum()),
+            "thermocline_deeper_cells": int((found["thermocline"]["score"] > 2).sum()),
+            "unusual_gradient_cells": int(found["gradients"]["flag"].sum()),
+            "new_inversion_cells": int(found["gradients"]["new_inversion"].sum()),
+            "record_high_cells": int((found["records"] == 1).any(axis=0).sum()),
+            "record_low_cells": int((found["records"] == -1).any(axis=0).sum()), "notice": NOTICE}
+
+
+def series_report(fields: Fields, region: str, start: str, end: str, name: str = "temperature",
+                  source: str = "glorys", depth: int = 0, step: int = 1) -> dict:
+    """Regional mean of one quantity through time, next to the climatology."""
+    first, last = parse_day(start), parse_day(end)
+    days = np.arange(first, last + 1, step)
+    if not 0 < days.size <= MAX_SERIES_DAYS:
+        raise HTTPException(422, f"between 1 and {MAX_SERIES_DAYS} days at a time")
+    if name == "temperature" and depth not in load_domain().depths_m:
+        raise HTTPException(422, "no such depth")
+    try:
+        table = history.series(temperature_of(fields, source), days, region, name, depth)
+        normal = history.series(temperature_of(fields, "climatology"), table.day.to_numpy("datetime64[D]"), region,
+                                name, depth)
+    except (ValueError, KeyError) as error:
+        raise HTTPException(422, str(error)) from None
+    usual = {str(d)[:10]: v for d, v in zip(normal.day, normal.value)}
+    dates = [str(d)[:10] for d in table.day]
+    return {"dates": dates, "values": numbers(table.value),
+            "normal": numbers([usual.get(d, np.nan) for d in dates]), "notice": NOTICE}
+
+
+def read_tracks(cache: dict) -> pd.DataFrame:
+    """The cyclone tracks, read once."""
+    if "tracks" not in cache:
+        try:
+            cache["tracks"] = db.read_cyclones()
+        except FileNotFoundError:
+            raise HTTPException(404, "cyclone tracks have not been downloaded") from None
+    return cache["tracks"]
+
+
+def path_of(sid: str, tracks: pd.DataFrame) -> pd.DataFrame:
+    try:
+        return cyclones.track(sid, tracks)
+    except KeyError:
+        raise HTTPException(404, f"no storm {sid}") from None
+
+
+def storm_rows(tracks: pd.DataFrame, first: int = 2010) -> list[dict]:
+    found = cyclones.storms(tracks, first=first)
+    return [{"sid": r["sid"], "name": r["name"], "start": str(r["start"])[:10], "end": str(r["end"])[:10],
+             "max_wind_kt": float(r["max_wind_kt"]) if np.isfinite(r["max_wind_kt"]) else None,
+             "class": r["class"]} for r in found.to_dict("records")]
+
+
+def impact_report(fields: Fields, tracks: pd.DataFrame, sid: str, source: str = "glorys") -> dict:
+    found = cyclones.impact(temperature_of(fields, source), path_of(sid, tracks))
+    if not found["summary"]["cells"]:
+        raise HTTPException(404, f"no {source} fields around the passage of this storm")
+    summary = {k: (v if np.isfinite(v) else None) for k, v in found["summary"].items()}
+    return {"sid": sid, "source": source, "summary": summary, "notice": NOTICE,
+            "maps": {k: numbers(v.ravel()) for k, v in found["maps"].items()}}
+
+
+def next_float_report(fields: Fields, date: str) -> dict:
+    """Where one more float would tell the most."""
+    day = parse_day(date)
+    spread = None
+    interval = fields.interval(day)
+    if interval is not None:
+        upper = (interval["high"] - interval["low"])[:11] / (2 * 1.645)
+        spread = np.where(np.isfinite(upper[0]), np.nanmean(upper, axis=0), np.nan)
+    basis = "calibrated uncertainty of the day"
+    if spread is None:
+        if not (data.CACHE / "stats.npz").exists():
+            raise HTTPException(404, "no uncertainty or training statistics yet")
+        spread, basis = design.typical_error(), "spread of the anomaly in the training years"
+    table = profiles.load_profiles(("argo",), start=str(day - 10), end=str(day))
+    found = design.next_float(spread, design.recent_floats(table, day))
+    return {"date": str(day), "basis": basis, "best": found["best"], "gain": numbers(found["gain"].ravel()),
+            "notice": NOTICE}
+
+
+# ---------------------------------------------------------------- routes
 def router(fields: Fields) -> APIRouter:
     routes = APIRouter()
     cache: dict = {}
 
-    def tracks() -> pd.DataFrame:
-        if "tracks" not in cache:
-            try:
-                cache["tracks"] = db.read_cyclones()
-            except FileNotFoundError:
-                raise HTTPException(404, "cyclone tracks have not been downloaded") from None
-        return cache["tracks"]
-
-    def temperature(source: str):
-        if ("temperature", source) not in BY_KEY:
-            raise HTTPException(404, f"no temperature from {source}")
-        return lambda day: fields.get("temperature", source, day)
-
-    # ------------------------------------------------------------ trust layer
     @routes.get("/api/trust")
     def trust(lat: float, lon: float, date: str):
-        """How far the estimate at one position can be relied on."""
-        day, (i, j) = parse_day(date), position(lat, lon)
-        model = fields.model()
-        if model is None:
-            raise HTTPException(404, "no trained model yet")
-        out = {"date": str(day), "depths": list(load_domain().depths_m), "notice": NOTICE,
-               "nearest_float": nearest_float(lat, lon, day), "interval": None, "observed_share": None,
-               "skill": skill_by_depth(model, str(profiles.REGIONS[int(profiles.region_of(lat, lon))]))}
-        interval = fields.interval(day)
-        if interval is not None:
-            out["interval"] = {k: numbers(v[:, i, j]) for k, v in interval.items()}
-        year = int(str(day)[:4])
-        if year in data.cached_years():
-            out["observed_share"] = float(gating.observed_share(data.Cubes([year]), day)[i, j])
-        return out
+        return trust_report(fields, lat, lon, date)
 
-    # ------------------------------------------------------------ anomalies
     @routes.get("/api/anomalies")
     def anomalies(date: str, source: str = "aquadepth", detector: str | None = None):
-        day = parse_day(date)
-        analysis = fields.analysis()
-        if analysis is None:
-            raise HTTPException(404, "the detectors have not been fitted (scripts/anomaly.py)")
-        if detector is not None and detector not in analysis.detectors:
-            raise HTTPException(422, f"detector must be one of {', '.join(analysis.detectors)}")
-        found = fields.unusual(source, day, detector)
-        if found is None:
-            raise HTTPException(404, f"nothing to analyse on {day} from {source}")
-        sea = int(seafloor_mask()[0].sum())
-        status = found["status"]
-        levels = load_domain().depths_m
-        category = found["heatwave"]
-        return {"date": str(day), "source": source, "detector": found["detector"], "sea_cells": sea,
-                "status": {name: int((status == code).sum()) for code, name in enumerate(gating.STATUS)},
-                "uncertainty_checked": found["uncertainty_checked"], "detectors": list(analysis.detectors),
-                "heatwave": {f"{z} m": {name: int((category[levels.index(z)] == code).sum())
-                                        for code, name in enumerate(heatwaves.CATEGORIES) if code}
-                             for z in (0, 50, 100, 200)},
-                "subsurface_warming_cells": int(found["warming"]["flag"].sum()),
-                "thermocline_shallower_cells": int((found["thermocline"]["score"] < -2).sum()),
-                "thermocline_deeper_cells": int((found["thermocline"]["score"] > 2).sum()),
-                "unusual_gradient_cells": int(found["gradients"]["flag"].sum()),
-                "new_inversion_cells": int(found["gradients"]["new_inversion"].sum()),
-                "record_high_cells": int((found["records"] == 1).any(axis=0).sum()),
-                "record_low_cells": int((found["records"] == -1).any(axis=0).sum()), "notice": NOTICE}
+        return anomaly_report(fields, date, source, detector)
 
-    # ------------------------------------------------------------ history
     @routes.get("/api/series")
     def series(region: str, start: str, end: str, name: str = "temperature", source: str = "glorys",
                depth: int = 0, step: int = Query(1, ge=1, le=31)):
-        first, last = parse_day(start), parse_day(end)
-        days = np.arange(first, last + 1, step)
-        if not 0 < days.size <= MAX_SERIES_DAYS:
-            raise HTTPException(422, f"between 1 and {MAX_SERIES_DAYS} days at a time")
-        if name == "temperature" and depth not in load_domain().depths_m:
-            raise HTTPException(422, "no such depth")
-        try:
-            table = history.series(temperature(source), days, region, name, depth)
-            normal = history.series(temperature("climatology"), table.day.to_numpy("datetime64[D]"), region, name,
-                                    depth)
-        except (ValueError, KeyError) as error:
-            raise HTTPException(422, str(error)) from None
-        usual = {str(d)[:10]: v for d, v in zip(normal.day, normal.value)}
-        dates = [str(d)[:10] for d in table.day]
-        return {"dates": dates, "values": numbers(table.value),
-                "normal": numbers([usual.get(d, np.nan) for d in dates]), "notice": NOTICE}
+        return series_report(fields, region, start, end, name, source, depth, step)
 
-    # ------------------------------------------------------------ cyclones
     @routes.get("/api/cyclones")
     def storm_list(first: int = 2010):
-        found = cyclones.storms(tracks(), first=first)
-        return [{"sid": r["sid"], "name": r["name"], "start": str(r["start"])[:10], "end": str(r["end"])[:10],
-                 "max_wind_kt": float(r["max_wind_kt"]) if np.isfinite(r["max_wind_kt"]) else None,
-                 "class": r["class"]} for r in found.to_dict("records")]
-
-    def path_of(sid: str) -> pd.DataFrame:
-        try:
-            return cyclones.track(sid, tracks())
-        except KeyError:
-            raise HTTPException(404, f"no storm {sid}") from None
+        return storm_rows(read_tracks(cache), first)
 
     @routes.get("/api/cyclones/{sid}")
     def storm(sid: str):
-        path = path_of(sid)
+        path = path_of(sid, read_tracks(cache))
         return {"sid": sid, "name": str(path["name"].iloc[0]), "frames": cyclones.replay(path),
                 "track": [{"time": str(r.time), "lat": float(r.lat), "lon": float(r.lon),
                            "wind_kt": None if r.wind_kt != r.wind_kt else float(r.wind_kt)}
@@ -189,31 +252,11 @@ def router(fields: Fields) -> APIRouter:
 
     @routes.get("/api/cyclones/{sid}/impact")
     def storm_impact(sid: str, source: str = "glorys"):
-        found = cyclones.impact(temperature(source), path_of(sid))
-        if not found["summary"]["cells"]:
-            raise HTTPException(404, f"no {source} fields around the passage of this storm")
-        summary = {k: (v if np.isfinite(v) else None) for k, v in found["summary"].items()}
-        return {"sid": sid, "source": source, "summary": summary, "notice": NOTICE,
-                "maps": {k: numbers(v.ravel()) for k, v in found["maps"].items()}}
+        return impact_report(fields, read_tracks(cache), sid, source)
 
-    # ------------------------------------------------------------ next float
     @routes.get("/api/nextfloat")
     def next_float(date: str):
-        day = parse_day(date)
-        spread = None
-        interval = fields.interval(day)
-        if interval is not None:
-            upper = (interval["high"] - interval["low"])[:11] / (2 * 1.645)
-            spread = np.where(np.isfinite(upper[0]), np.nanmean(upper, axis=0), np.nan)
-        basis = "calibrated uncertainty of the day"
-        if spread is None:
-            if not (data.CACHE / "stats.npz").exists():
-                raise HTTPException(404, "no uncertainty or training statistics yet")
-            spread, basis = design.typical_error(), "spread of the anomaly in the training years"
-        table = profiles.load_profiles(("argo",), start=str(day - 10), end=str(day))
-        found = design.next_float(spread, design.recent_floats(table, day))
-        return {"date": str(day), "basis": basis, "best": found["best"], "gain": numbers(found["gain"].ravel()),
-                "notice": NOTICE}
+        return next_float_report(fields, date)
 
     # ------------------------------------------------------------ downloads
     @routes.get("/api/download")
@@ -249,10 +292,7 @@ def router(fields: Fields) -> APIRouter:
     @routes.post("/api/uploads")
     async def upload(request: Request, name: str):
         """The request body is the file itself; `name` gives its original name."""
-        # only pages of this service may send files: browsers attach Origin to cross-site posts
-        origin = request.headers.get("origin")
-        if origin and urlsplit(origin).hostname != request.url.hostname:
-            raise HTTPException(403, "uploads are accepted from this service's own pages only")
+        same_origin(request)
         body = bytearray()
         async for piece in request.stream():
             body += piece
