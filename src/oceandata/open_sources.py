@@ -4,6 +4,7 @@ Climate indices, cyclone tracks, bathymetry, SMOS salinity, Argo and BGC-Argo fl
 and the Copernicus in-situ files (CTD, gliders, XBT, bottles, moorings, drifters, ship records).
 """
 
+import os
 import re
 import shutil
 import threading
@@ -175,7 +176,7 @@ def _argo_index(name: str, max_age_days: float = 7) -> pd.DataFrame:
         if _fresh(sample, max_age_days):
             shutil.copyfile(sample, local)
         else:
-            partial = local.with_suffix(".part")
+            partial = local.with_name(f"{local.name}.{os.getpid()}.part")
             save_again(f"{GDAC}/{name}", partial)
             partial.replace(local)
     return pd.read_csv(local, comment="#", compression="gzip", dtype={"date": str, "date_update": str})

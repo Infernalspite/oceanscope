@@ -76,7 +76,8 @@ def execute(job: Job, attempts: int = 4, pause: float = 30.0) -> None:
     free = shutil.disk_usage(job.target.parent).free / 1e9
     if free < MIN_FREE_GB:
         raise DiskFull(f"only {free:.0f} GB free, {MIN_FREE_GB} GB is kept in reserve")
-    partial = job.target.with_name(job.target.name + ".part")
+    # one name per process: daily operation and a long download may be fetching the same file at once
+    partial = job.target.with_name(f"{job.target.name}.{os.getpid()}.part")
     for attempt in range(1, attempts + 1):
         try:
             job.run(partial)
