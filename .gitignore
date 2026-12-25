@@ -1,0 +1,26 @@
+# data and model artefacts
+data/
+*.nc
+*.zarr/
+*.parquet
+*.ckpt
+*.pt
+*.pth
+mlruns/
+
+# secrets
+.env
+.env.*
+!.env.example
+.netrc
+_netrc
+.copernicusmarine/
+*.key
+
+# environments and builds
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+web/dist/
