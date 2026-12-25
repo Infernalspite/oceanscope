@@ -116,3 +116,12 @@ def test_months_and_area_floats():
     table = pd.DataFrame({"file": ["a/1/profiles/x.nc", "a/1/profiles/y.nc", "a/2/profiles/z.nc"],
                           "latitude": [10.0, -40.0, -40.0], "longitude": [70.0, 70.0, 70.0]})
     assert open_sources.floats_in_area(table) == ["a/1"]
+
+
+def test_floats_of_the_evaluation_years_are_downloaded_first(monkeypatch):
+    index = pd.DataFrame({"file": ["aoml/11/profiles/a.nc", "incois/22/profiles/b.nc", "incois/22/profiles/c.nc"],
+                          "date": ["20150101000000", "20180101000000", "20230101000000"],
+                          "latitude": [10.0, 12.0, 12.0], "longitude": [70.0, 88.0, 88.0]})
+    monkeypatch.setattr(open_sources, "_argo_index", lambda *_args, **_kwargs: index)
+    jobs = [job for job in open_sources.argo_jobs() if job.source == "argo"]
+    assert {job.target.name: job.priority for job in jobs} == {"11_prof.nc": 2, "22_prof.nc": 1}

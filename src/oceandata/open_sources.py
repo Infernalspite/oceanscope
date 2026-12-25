@@ -190,15 +190,19 @@ def floats_in_area(table: pd.DataFrame) -> list[str]:
 
 
 def argo_jobs() -> list[Job]:
+    """Whole float files. Floats that reported in the evaluation years (2021 on) come first, because
+    every score against floats depends on them."""
     jobs = []
     for source, index, suffix in (
         ("argo", "ar_index_global_prof.txt.gz", "prof"),
         ("argo_bgc", "argo_synthetic-profile_index.txt.gz", "Sprof"),
     ):
-        for entry in floats_in_area(_argo_index(index)):
+        table = _argo_index(index)
+        current = set(floats_in_area(table[table.date.fillna("").str[:8] >= "20210101"]))
+        for entry in floats_in_area(table):
             wmo = entry.split("/")[1]
             name = f"{wmo}_{suffix}.nc"
-            jobs.append(_fetch_job(source, f"{GDAC}/dac/{entry}/{name}", name, 1))
+            jobs.append(_fetch_job(source, f"{GDAC}/dac/{entry}/{name}", name, 1 if entry in current else 2))
     return jobs
 
 

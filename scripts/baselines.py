@@ -60,7 +60,8 @@ def main() -> int:
         return 1
     years = sorted(set(samples.year))
     cubes = data.Cubes(years)
-    notes.append(f"Scored against {len(samples):,} Argo profiles of the {args.split} split "
+    notes.append(f"Scored against {len(samples):,} profiles from {samples.platform.nunique()} Argo floats "
+                 f"of the {args.split} split "
                  f"({samples.day.min():%Y-%m-%d} to {samples.day.max():%Y-%m-%d}).")
 
     predictors = {name: model.predictor(cubes) for name, model in models.items()} | evaluate.references()
