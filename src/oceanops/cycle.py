@@ -11,13 +11,13 @@ from modelmatch import report
 from oceandata import process, profiles, recent, runner
 
 # processed stores that recent days can change
-STORES = ("ostia_nrt", "duacs_nrt", "wind_nrt", "oscar_nrt", "ccmp", "smap")
+STORES = ("ostia_nrt", "duacs_nrt", "wind_nrt", "oscar_interim", "oscar_nrt", "ccmp", "smap", "smos")
 
 
 def fetch(today: date, days: int, log) -> None:
     """Download the recent days of every near-real-time feed. A missing day is not an error."""
     wanted = recent.days_back(today, days)
-    for build in (recent.copernicus_jobs, recent.nasa_jobs, recent.float_jobs):
+    for build in (recent.copernicus_jobs, recent.nasa_jobs, recent.smos_jobs, recent.float_jobs):
         try:
             jobs = build(wanted)
         except Exception as error:  # noqa: BLE001 - one unreachable provider must not stop the other
@@ -37,7 +37,8 @@ def fetch(today: date, days: int, log) -> None:
 
 def prepare(today: date, days: int, log) -> None:
     """Rebuild the stores and cubes of the years the recent days fall in, and the float tables."""
-    years = sorted({d.year for d in recent.days_back(today, days)})
+    # late NASA files can fall in the year before the recent days
+    years = sorted({d.year for d in recent.days_back(today, max(days, recent.LATE_DAYS))})
     for year in years:
         for source in STORES:
             log(f"store {source} {year}: {process.build(source, year)}")

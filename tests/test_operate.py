@@ -2,10 +2,12 @@
 
 import json
 from datetime import date
+from pathlib import Path
 
 from aquadepth import registry, train
 from modelmatch import report
-from oceandata import recent
+from oceandata import process, recent
+from oceandata.runner import Job
 from oceanops import cycle
 
 CNN = {"width": 8, "blocks": 2, "patch": 12, "batch": 4, "accumulate": 1, "epochs": 1, "steps_per_epoch": 5,
@@ -20,6 +22,29 @@ def test_recent_days(tmp_path):
     for name in ("20260228.nc", "20250101.nc", "20260228.nc.part"):
         (folder / name).write_bytes(b"x")
     assert [p.name for p in recent.files("ostia_nrt", 2026, tmp_path)] == ["20260228.nc"]
+
+
+def test_late_nasa_files_are_still_looked_for(monkeypatch):
+    stems = ["20260101", "20260310", "20260530", "20260601"]
+    monkeypatch.setattr(recent.nasa, "jobs_for",
+                        lambda names: [Job("ccmp", Path(f"{stem}.nc"), None, 1) for stem in stems])
+    # a two-day window still reaches back far enough for a feed that publishes weeks late
+    wanted = recent.nasa_jobs(recent.days_back(date(2026, 6, 1), 2))
+    assert [job.target.stem for job in wanted] == ["20260310", "20260530"]
+    # everything fetched is also rebuilt, including the currents that replace the near-real-time ones
+    assert {"oscar_interim", "oscar_nrt"} <= set(recent.NASA) <= set(cycle.STORES)
+
+
+def test_recent_smos_days_join_the_monthly_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(process, "DATA", tmp_path)
+    monthly = tmp_path / "raw" / "smos" / "202611.nc"
+    single = recent.folder("smos", tmp_path) / "20261201.nc"
+    single.parent.mkdir(parents=True)
+    monthly.write_bytes(b"x")
+    single.write_bytes(b"x")
+    assert process.daily_files("smos", 2026) == [monthly, single]
+    jobs = recent.smos_jobs(recent.days_back(date(2026, 12, 3), 2))
+    assert [job.target.name for job in jobs] == ["20261201.nc", "20261202.nc"]
 
 
 def test_cycle_estimates_and_records(world, cubes, monkeypatch):

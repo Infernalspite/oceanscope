@@ -11,7 +11,11 @@ from oceandata import copernicus, nasa, open_sources, regrid
 from oceandata.runner import DATA, Job
 
 COPERNICUS = ("ostia_nrt", "duacs_nrt", "wind_nrt")
-NASA = ("oscar_nrt", "ccmp", "smap")
+# "interim" currents replace the near-real-time ones for the days they cover, so both are fetched
+NASA = ("oscar_interim", "oscar_nrt", "ccmp", "smap")
+# NASA publishes these weeks after the day they describe (on 25 December 2026 the newest salinity was
+# 14 days old, currents 23 and winds 55), so they are looked for further back than the other feeds.
+LATE_DAYS = 90
 
 
 def folder(source: str, root: Path | None = None) -> Path:
@@ -51,8 +55,23 @@ def copernicus_jobs(days: list[date], sources=COPERNICUS) -> list[Job]:
 
 
 def nasa_jobs(days: list[date], sources=NASA) -> list[Job]:
-    wanted = {f"{d:%Y%m%d}" for d in days}
-    return [job for job in nasa.jobs_for(list(sources)) if job.target.stem in wanted]
+    """The NASA files of these days and of the LATE_DAYS up to the newest of them."""
+    first = f"{min(days[0], days[-1] - timedelta(days=LATE_DAYS - 1)):%Y%m%d}"
+    last = f"{days[-1]:%Y%m%d}"
+    return [job for job in nasa.jobs_for(list(sources)) if first <= job.target.stem <= last]
+
+
+def smos_jobs(days: list[date]) -> list[Job]:
+    """One file of SMOS salinity for each day; the days are stamped at noon."""
+    jobs = []
+    for day in days:
+
+        def run(path: Path, noon=f"{day}T12:00:00Z") -> None:
+            # a failing server answers slowly, so one day is given far less time than a whole month
+            open_sources.save(open_sources.smos_url(noon, noon), path, timeout=120)
+
+        jobs.append(Job("smos", folder("smos") / f"{day:%Y%m%d}.nc", run, 1))
+    return jobs
 
 
 def float_jobs(days: list[date]) -> list[Job]:

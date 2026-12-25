@@ -30,6 +30,9 @@ __pycache__/
 node_modules/
 web/dist/
 
+# outcome of each operating cycle; its error messages hold local paths
+reports/operations/
+
 # written by Earthdata sign-in; holds local paths
 .dodsrc
 .urs_cookies

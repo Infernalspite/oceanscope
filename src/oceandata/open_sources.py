@@ -82,8 +82,8 @@ def save_again(url: str, path: Path, attempts: int = 5) -> None:
             time.sleep(10 * attempt)
 
 
-def save(url: str, path: Path) -> None:
-    with http().get(url, stream=True, timeout=900) as response:
+def save(url: str, path: Path, timeout: int = 900) -> None:
+    with http().get(url, stream=True, timeout=timeout) as response:
         response.raise_for_status()
         with path.open("wb") as handle:
             for chunk in response.iter_content(1 << 16):
@@ -139,6 +139,13 @@ def coverage(server: str, dataset: str) -> dict:
     return result
 
 
+def smos_url(first: str, last: str) -> str:
+    """One NetCDF of SMOS sea surface salinity over the project area between two times."""
+    query = (f"sss[({first}):({last})][(0.0)]"
+             f"[({AREA_LAT[0]}):({AREA_LAT[1]})][({AREA_LON[0]}):({AREA_LON[1]})]")
+    return f"{SMOS}.nc?{quote(query)}"
+
+
 def smos_jobs() -> list[Job]:
     last = date.today()
     jobs = []
@@ -150,11 +157,7 @@ def smos_jobs() -> list[Job]:
             final = min(str(end), info["time_coverage_end"])
             if first > final:
                 raise ValueError("month outside the dataset")
-            query = (
-                f"sss[({first}T00:00:00Z):({final}T23:59:59Z)][(0.0)]"
-                f"[({AREA_LAT[0]}):({AREA_LAT[1]})][({AREA_LON[0]}):({AREA_LON[1]})]"
-            )
-            save(f"{SMOS}.nc?{quote(query)}", path)
+            save(smos_url(f"{first}T00:00:00Z", f"{final}T23:59:59Z"), path)
 
         # the running month is left for the near-real-time update
         if end < last:

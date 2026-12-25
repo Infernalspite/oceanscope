@@ -290,8 +290,8 @@ def read_daily(source: str, path: Path) -> xr.Dataset:
 
 def daily_files(source: str, year: int) -> list[Path]:
     folder = DATA / "raw" / source
-    if source == "smos":
-        return sorted(folder.glob(f"{year}??.nc"))
+    if source == "smos":  # whole months, and the single recent days that daily operation fetches
+        return sorted(folder.glob(f"{year}??.nc")) + recent.files(source, year, DATA)
     return sorted((folder / str(year)).glob("*.nc"))
 
 
