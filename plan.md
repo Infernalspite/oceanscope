@@ -12,8 +12,9 @@ Detail: [ideation-expanded.md](ideation-expanded.md) (reasoning), [docs/datasets
 Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and no model has been trained on real data. `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
 
 Checked on 25 December:
-- Whole test suite, twice. On a fresh clone: 114 passed, 1 failed, 2 skipped, 2 `services` tests left out. In the project, where real data is present: 118 passed, 3 failed. All the failures were the test setup's fake ocean leaking into other tests, now fixed in `tests/conftest.py`; a full rerun was started after the fix.
-- The first real stores (`data/processed/`) pass the grid and plausibility checks in `tests/test_data.py`.
+- Whole test suite in the project, with real data present: 126 passed, 1 skipped. Earlier runs had failures from the test setup's fake ocean leaking into other tests (fixed in `tests/conftest.py`).
+- The first real stores and the Argo table (38,902 profiles) pass the checks in `tests/test_data.py`.
+- A first real operating cycle fetched the recent Copernicus and Argo days and built the near-real-time stores. It stopped at the cube step (no training statistics yet; the code already skips that) and showed that NASA and SMOS days would never have been fetched (fixed, with one real day of each feed tried).
 - The data service and its map output (WMS) work on real GLORYS data for 2022.
 - The viewer's response types match what the service sends (compared by reading, not compiling).
 
@@ -34,14 +35,14 @@ Downloads, in the background, all resumable (a second copy of a provider refuses
 
 Providers: `copernicus`, `inputs`, `nasa`, `mur`, `ascat`, `open`, `smos`, `incois`. Keep the laptop plugged in; ask Claude to keep it awake during long downloads. What is on disk: `reports/provenance.md`.
 
-On 25 December: `inputs` finished (223 files); `smos` ended with four months of 2021 refused by the NOAA server and a retry was started; the `mur` download was stopped and is left off (start it again only when a task needs MUR).
+On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, after one retry); the `mur` download was stopped and is left off (start it again only when a task needs MUR).
 
-Also started on 25 December and possibly unfinished:
-- `scripts/prepare.py --years 2015 2016 2017 2018 2019 2020 2021 --skip-profiles`: the first stores and cubes from real data (`data/processed/`, `data/cache/`).
-- `scripts/operate.py --once --days 2`: one real operating cycle (`data/logs/operate.log`, `reports/operations/status.json`).
+Also started on 25 December and possibly unfinished: `scripts/prepare.py --years 2015 2016 2017 2018 2019 2020 2021 --skip-profiles`, the first stores and cubes from real data (`data/processed/`, `data/cache/`).
+
+Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
-1. When `prepare.py` has finished: `baselines.py` (CPU only), then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so.
+1. When `prepare.py` has finished: `baselines.py` (CPU only), then `train.py cnn` once the GPU is free. This is the first test of the pipeline on real data. A baseline table fitted on part of the training years says so. Also rerun `scripts/operate.py --once` to see a cycle end cleanly.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Install Node.js, then `npm install`, `npm run typecheck` and `npm run build` in `web/`; fix what fails; check the viewer in a browser and in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
