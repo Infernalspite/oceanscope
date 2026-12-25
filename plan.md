@@ -39,6 +39,8 @@ On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, af
 
 The first real data is prepared: stores and daily cubes for 2015 to 2021 (`data/processed/`, `data/cache/`), with statistics from 1,903 training days (17 October 2015 to 31 December 2020; GLORYS before that is still downloading). Copernicus ocean colour is not there yet.
 
+First baselines on real data, **preliminary** (RMSE at 50-200 m against 2021 Argo, °C): climatology 1.51, ridge 1.27, LightGBM 1.22, per-pixel network 1.29; GLORYS, which has the floats assimilated, 1.18. About a dozen floats of 2021 were on disk. With so few, GLORYS reads 0.6 °C warm at 100 m, against 0.2 in 2016 (58 floats), so the gap most likely comes from which floats were on disk rather than from the depth processing. Check it again after rescoring. The float download now takes current floats first; rescore with `baselines.py --no-fit` after rebuilding the tables.
+
 Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
