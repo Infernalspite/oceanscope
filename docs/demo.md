@@ -14,7 +14,7 @@ In a second terminal (needs Node.js):
 npm --prefix web run dev
 ```
 
-Or, with Docker: `docker compose -f deploy/docker-compose.yml up -d app` and open `http://localhost:8000`.
+Or, with Docker (not yet built or tried): `docker compose --env-file .env -f deploy/docker-compose.yml up -d app` and open `http://localhost:8000`.
 
 ## Walk-through
 

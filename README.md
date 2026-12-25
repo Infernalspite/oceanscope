@@ -22,7 +22,7 @@ Set up as in [docs/setup.md](docs/setup.md). Then:
 .\.venv\Scripts\python.exe -m uvicorn api.app:app --port 8000
 ```
 
-The API is then on `http://127.0.0.1:8000` (its description at `/docs`). The viewer needs Node.js: `npm --prefix web install`, then `npm --prefix web run dev`. With Docker: `docker compose -f deploy/docker-compose.yml up -d app`.
+The API is then on `http://127.0.0.1:8000` (its description at `/docs`). The viewer needs Node.js: `npm --prefix web install`, then `npm --prefix web run dev`. With Docker (not yet built or tried): `docker compose --env-file .env -f deploy/docker-compose.yml up -d app`.
 
 ## Documents
 

@@ -1,5 +1,5 @@
 # The whole platform in one image: the viewer is built with Node, then served by the Python service.
-# Build from the repository root:  docker compose -f deploy/docker-compose.yml build app
+# Build from the repository root:  docker compose --env-file .env -f deploy/docker-compose.yml build app
 FROM node:24-slim AS web
 WORKDIR /web
 COPY web/package*.json ./

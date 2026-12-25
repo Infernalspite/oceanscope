@@ -27,7 +27,7 @@ export default function Assistant({ hidden, date, point }: Props) {
   const send = () => {
     const text = question.trim();
     if (!text || busy) return;
-    const history = turns.slice(-10).map(({ role, content }) => ({ role, content }));
+    const history = turns.slice(-10).map(({ role, content }) => ({ role, content: content.slice(0, 8000) }));
     setTurns((before) => [...before, { role: "user", content: text }]);
     setQuestion("");
     setBusy(true);
