@@ -202,6 +202,19 @@ def jobs(only: list[str] | None = None) -> list[Job]:
     return sorted(result, key=lambda j: (j.priority, -int(j.target.parent.name[:8])))
 
 
+def input_jobs(only: list[str] | None = None) -> list[Job]:
+    """The satellite inputs of the training years, under their own provider so they are not queued
+    behind the whole reanalysis record. The same files as in `jobs`, in a different order."""
+    result = []
+    for job in jobs(only or ["ostia", "duacs"]):
+        first, last = job.target.parent.name.split("_")
+        if int(last[:4]) < 2010:
+            continue
+        job.priority = 1 if int(first[:4]) <= 2021 and int(last[:4]) >= 2016 else 2 if int(first[:4]) < 2016 else 3
+        result.append(job)
+    return sorted(result, key=lambda j: j.priority)
+
+
 def _months(first: date, last: date) -> list[tuple[date, date]]:
     result, start = [], first.replace(day=1)
     while start <= last:

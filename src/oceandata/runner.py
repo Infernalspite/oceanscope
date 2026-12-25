@@ -70,6 +70,8 @@ def claim(path: Path):
 
 def execute(job: Job, attempts: int = 4, pause: float = 30.0) -> None:
     """Run one job. The result appears under its final name only when it is complete."""
+    if job.done:  # another provider may have fetched it while this one was working
+        return
     job.target.parent.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(job.target.parent).free / 1e9
     if free < MIN_FREE_GB:

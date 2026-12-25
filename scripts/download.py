@@ -19,6 +19,7 @@ PROVIDERS = {
     "mur": ("oceandata.nasa", "mur_jobs", 6),
     "open": ("oceandata.open_sources", "jobs", 4),
     "ascat": ("oceandata.copernicus", "swath_jobs", 2),
+    "inputs": ("oceandata.copernicus", "input_jobs", 3),
 }
 
 
