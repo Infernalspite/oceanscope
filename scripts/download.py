@@ -31,17 +31,23 @@ def list_jobs(provider: str, only: list[str] | None = None):
 
 
 def status() -> int:
+    """Printed provider by provider: building the lists asks the providers, which takes a while."""
     for provider in PROVIDERS:
+        print(f"{provider}", flush=True)
         counts = defaultdict(lambda: [0, 0, 0.0])
-        for job in list_jobs(provider):
+        try:
+            jobs = list_jobs(provider)
+        except Exception as error:  # noqa: BLE001 - one unreachable provider must not hide the others
+            print(f"  cannot list: {type(error).__name__}: {str(error)[:150]}", flush=True)
+            continue
+        for job in jobs:
             row = counts[job.source]
             row[1] += 1
             if job.done:
                 row[0] += 1
                 row[2] += job.target.stat().st_size / 1e9
-        print(f"{provider}")
         for source, (done, total, gigabytes) in counts.items():
-            print(f"  {source:18s} {done:6d} / {total:<6d} files  {gigabytes:7.2f} GB")
+            print(f"  {source:18s} {done:6d} / {total:<6d} files  {gigabytes:7.2f} GB", flush=True)
     return 0
 
 
