@@ -35,7 +35,8 @@ def test_loss_ignores_missing_targets_and_sees_gradient_errors():
 
 def test_patches_hold_enough_sea(world, cubes):
     patches = train.Patches(cubes.train, cubes.train.days(), 8, seed=0)
-    x, y, rows = patches.batch(3)
+    x, y, rows, taken = patches.batch(3)
+    assert len(taken) == 3
     assert x.shape == (3, cubes.train.size, 8, 8) and y.shape == (3, 15, 8, 8)
     assert rows.shape == (3, 8)
     assert torch.isfinite(y[:, 0]).float().mean() >= 0.2

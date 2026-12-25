@@ -111,7 +111,7 @@ def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def world(tmp_path_factory):
     """The synthetic ocean, with the project modules pointed at it for the whole test session."""
-    from aquadepth import baselines, data, nets, train
+    from aquadepth import baselines, data, finetune, nets, train
     from modelmatch import evaluate, metrics
     from oceandata import indices, masks, process, profiles
 
@@ -132,7 +132,7 @@ def world(tmp_path_factory):
     patch.setattr(baselines, "MODELS", root / "models")
     patch.setattr(data, "config", lambda: config)
     patch.setattr(data, "training_years", lambda: [2010, 2011])
-    for module in (data, baselines, evaluate, metrics, masks, nets, train):
+    for module in (data, baselines, evaluate, metrics, masks, nets, train, finetune):
         patch.setattr(module, "load_domain", small_domain, raising=False)
     for module in (data, baselines, evaluate, train):
         patch.setattr(module, "seafloor_mask", small_water)

@@ -343,6 +343,15 @@ class Cubes:
             out.append(calendar[usable])
         return np.concatenate(out) if out else np.array([], "datetime64[D]")
 
+    def having(self, days: np.ndarray, channels: list[str]) -> np.ndarray:
+        """The days on which every one of these channels has data."""
+        wanted = [channel_names().index(n) for n in channels]
+        keep = []
+        for day in days:
+            year, position = self._locate(day)
+            keep.append(bool(self.masks_of[year][position][wanted].any(axis=(1, 2)).all()))
+        return days[np.array(keep, bool)] if len(days) else days
+
     def split_days(self, split: str, require_target: bool = True) -> np.ndarray:
         first, last = load_splits()[split]
         days = self.days(require_target)

@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from aquadepth import data
-from aquadepth.baselines import MODELS, Model
+from aquadepth import baselines, data
+from aquadepth.baselines import Model
 from aquadepth.nets import CNN
 from oceandata.domain import load_domain
 from oceandata.masks import seafloor_mask
@@ -70,8 +70,9 @@ class Patches:
             self.corners = np.array([[0, 0]])
         self.rng = np.random.default_rng(seed)
 
-    def batch(self, count: int) -> tuple[torch.Tensor, torch.Tensor, np.ndarray]:
-        inputs, targets, rows = [], [], []
+    def batch(self, count: int) -> tuple[torch.Tensor, torch.Tensor, np.ndarray, list]:
+        """(inputs, targets, grid rows of each patch, (day, window) of each patch)."""
+        inputs, targets, rows, taken = [], [], [], []
         for _ in range(count):
             day = self.days[self.rng.integers(len(self.days))]
             r, c = self.corners[self.rng.integers(len(self.corners))]
@@ -79,7 +80,8 @@ class Patches:
             inputs.append(self.cubes.inputs(day, window))
             targets.append(self.cubes.target(day, window))
             rows.append(np.arange(r, r + self.height))
-        return torch.from_numpy(np.stack(inputs)), torch.from_numpy(np.stack(targets)), np.stack(rows)
+            taken.append((day, window))
+        return torch.from_numpy(np.stack(inputs)), torch.from_numpy(np.stack(targets)), np.stack(rows), taken
 
 
 @torch.no_grad()
@@ -105,7 +107,7 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
     """Train `network` in place. Resumes from `path` + ".resume" if an earlier run was stopped.
 
     `validation` = (cubes, days); the weights of the best epoch are kept.
-    `extra_loss(outputs, inputs, rows)` adds further terms (the physics constraints).
+    `extra_loss(outputs, inputs, targets, patches)` adds further terms (the physics constraints).
     """
     torch.manual_seed(seed)
     network.to(device())
@@ -139,14 +141,14 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
             try:
                 optimiser.zero_grad(set_to_none=True)
                 for _ in range(settings["accumulate"]):
-                    x, y, rows = patches.batch(batch)
+                    x, y, rows, taken = patches.batch(batch)
                     x, y = x.to(device()), y.to(device())
                     with torch.autocast(device(), dtype=torch.float16, enabled=device() == "cuda"):
                         out = network(x)
                     area = weights[torch.from_numpy(rows)].to(device())
                     loss = profile_loss(out, y, area, factor, settings["gradient_weight"])
                     if extra_loss is not None:
-                        loss = loss + extra_loss(out, x, torch.from_numpy(rows))
+                        loss = loss + extra_loss(out, x, y, taken)
                     scaler.scale(loss / settings["accumulate"]).backward()
                     total += float(loss.detach())
                 scaler.unscale_(optimiser)
@@ -198,7 +200,7 @@ class GridModel(Model):
         return CNN(inputs, self.settings["width"], self.settings["blocks"], self.settings.get("dropout", 0.0))
 
     def path(self, seed: int | None = None) -> Path:  # type: ignore[override]
-        return MODELS / f"{self.variant}_seed{self.seed if seed is None else seed}.pt"
+        return baselines.MODELS / f"{self.variant}_seed{self.seed if seed is None else seed}.pt"
 
     def fit(self, cubes: data.Cubes, days: np.ndarray, validation: tuple | None = None, log=print,
             network=None, extra_loss=None):
