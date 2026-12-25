@@ -42,6 +42,11 @@ def main() -> int:
             return 1
         about = train.describe()
         notes.append(f"Fitted on {len(days)} training days ({days[0]} to {days[-1]}).")
+        full = data.load_splits()["train"]
+        have, wanted = len(days), (full[1] - full[0]).days + 1
+        if have < 0.95 * wanted:
+            notes.append(f"**Preliminary:** only {have} of the {wanted} days of the training period "
+                         f"({full[0]} to {full[1]}) have data so far.")
         if about["unavailable"]:
             notes.append(f"Inputs with no training data yet: {', '.join(about['unavailable'])}.")
         for name in args.models:
