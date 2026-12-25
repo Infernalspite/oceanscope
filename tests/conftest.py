@@ -108,9 +108,8 @@ def _profiles(fields: dict, seed: int = 1) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("time").reset_index(drop=True)
 
 
-@pytest.fixture(scope="session")
-def world(tmp_path_factory):
-    """The synthetic ocean, with the project modules pointed at it for the whole test session."""
+def _point_project_at(patch: pytest.MonkeyPatch, ocean: World) -> None:
+    """Redirect the project's folders, grid and inputs to the synthetic ocean."""
     from aquadepth import (
         baselines,
         continuous,
@@ -133,18 +132,7 @@ def world(tmp_path_factory):
     from oceandata import indices, masks, process, profiles
     from oceantime import check, cyclones, derived, design, download, fisheries, history, products, reports
 
-    root = tmp_path_factory.mktemp("ocean")
-    fields = {year: synthetic_year(year) for year in YEARS}
-    table = _profiles(fields)
-
-    config = {**data.config()}
-    config["channels"] = {"sst": {"sources": [["ostia", "sst"]], "anomaly": True},
-                          "sla": {"sources": [["duacs", "sla"]], "anomaly": True},
-                          "wind_u": {"sources": [["ccmp", "u10"]], "anomaly": True}}
-    config["climatology"] = {"harmonics": 2, "min_samples": 90}
-    config["groups"] = {"sst": ["sst"], "sea_level": ["sla"], "winds": ["wind_u"]}
-
-    patch = pytest.MonkeyPatch()
+    root, table, config = ocean.root, ocean.profiles, ocean.config
     patch.setattr(process, "PROCESSED", root / "processed")
     patch.setattr(data, "CACHE", root / "cache")
     patch.setattr(predictions, "FOLDER", root / "predictions")
@@ -179,19 +167,49 @@ def world(tmp_path_factory):
 
     patch.setattr(profiles, "load_profiles", synthetic_floats)
 
-    result = World(root, fields, table, config)
-    for year in YEARS:
-        result.store("glorys_thetao", year, {"thetao": fields[year]["thetao"]})
-        result.store("ostia", year, {"sst": fields[year]["sst"]})
-        result.store("duacs", year, {"sla": fields[year]["sla"]})
-    data.statistics.cache_clear()
-    data.prepare(list(YEARS), log=lambda *_: None)
-    yield result
-    patch.undo()
-    data.statistics.cache_clear()
-
 
 @pytest.fixture(scope="session")
+def ocean(tmp_path_factory) -> World:
+    """The synthetic ocean, written to disk once a session."""
+    from aquadepth import data
+
+    fields = {year: synthetic_year(year) for year in YEARS}
+    config = {**data.config()}
+    config["channels"] = {"sst": {"sources": [["ostia", "sst"]], "anomaly": True},
+                          "sla": {"sources": [["duacs", "sla"]], "anomaly": True},
+                          "wind_u": {"sources": [["ccmp", "u10"]], "anomaly": True}}
+    config["climatology"] = {"harmonics": 2, "min_samples": 90}
+    config["groups"] = {"sst": ["sst"], "sea_level": ["sla"], "winds": ["wind_u"]}
+
+    result = World(tmp_path_factory.mktemp("ocean"), fields, _profiles(fields), config)
+    with pytest.MonkeyPatch.context() as patch:
+        _point_project_at(patch, result)
+        for year in YEARS:
+            result.store("glorys_thetao", year, {"thetao": fields[year]["thetao"]})
+            result.store("ostia", year, {"sst": fields[year]["sst"]})
+            result.store("duacs", year, {"sla": fields[year]["sla"]})
+        data.statistics.cache_clear()
+        data.prepare(list(YEARS), log=lambda *_: None)
+    data.statistics.cache_clear()
+    return result
+
+
+@pytest.fixture(scope="module")
+def world(ocean):
+    """The synthetic ocean, with the project pointed at it while one test file runs.
+
+    The redirection ends with the file, so the checks of real data that run later see the real folders.
+    """
+    from aquadepth import data
+
+    with pytest.MonkeyPatch.context() as patch:
+        _point_project_at(patch, ocean)
+        data.statistics.cache_clear()
+        yield ocean
+    data.statistics.cache_clear()
+
+
+@pytest.fixture(scope="module")
 def cubes(world):
     from aquadepth import data
 
