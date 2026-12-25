@@ -55,6 +55,18 @@ def profile_loss(predicted: torch.Tensor, target: torch.Tensor, weights: torch.T
     return loss
 
 
+def pinball_loss(predicted: torch.Tensor, target: torch.Tensor, weights: torch.Tensor, scale: torch.Tensor,
+                 quantiles: list[float]) -> torch.Tensor:
+    """Quantile regression. `predicted` (batch, depth, quantile, lat, lon) in normalised units."""
+    valid = torch.isfinite(target)
+    wanted = torch.nan_to_num(target) / scale[None, :, None, None]
+    weight = (valid * weights[:, None, :, None])[:, :, None]
+    levels = torch.tensor(quantiles, device=target.device)[None, None, :, None, None]
+    miss = wanted[:, :, None] - predicted.float()
+    loss = torch.maximum(levels * miss, (levels - 1) * miss)
+    return (loss * weight).sum() / (weight.sum() * len(quantiles)).clamp(min=1e-6)
+
+
 class Patches:
     """Random training patches: a day and a window that holds enough sea."""
 
@@ -95,6 +107,8 @@ def validation_rmse(network, cubes: data.Cubes, days: np.ndarray, scale: np.ndar
         x = torch.from_numpy(cubes.inputs(day))[None].to(device())
         with torch.autocast(device(), dtype=torch.float16, enabled=device() == "cuda"):
             out = network(x)[0]
+        if out.ndim == 4:  # quantiles: score the middle one
+            out = out[:, out.shape[1] // 2]
         truth = torch.from_numpy(cubes.target(day).copy()).to(device())
         valid = torch.isfinite(truth) & water
         total += float(((out.float() * factor - torch.nan_to_num(truth)) ** 2)[valid].sum())
@@ -146,7 +160,10 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
                     with torch.autocast(device(), dtype=torch.float16, enabled=device() == "cuda"):
                         out = network(x)
                     area = weights[torch.from_numpy(rows)].to(device())
-                    loss = profile_loss(out, y, area, factor, settings["gradient_weight"])
+                    if settings.get("quantiles"):
+                        loss = pinball_loss(out, y, area, factor, settings["quantiles"])
+                    else:
+                        loss = profile_loss(out, y, area, factor, settings["gradient_weight"])
                     if extra_loss is not None:
                         loss = loss + extra_loss(out, x, y, taken)
                     scaler.scale(loss / settings["accumulate"]).backward()
@@ -197,7 +214,8 @@ class GridModel(Model):
         self.history: list = []
 
     def build(self, inputs: int):
-        return CNN(inputs, self.settings["width"], self.settings["blocks"], self.settings.get("dropout", 0.0))
+        return CNN(inputs, self.settings["width"], self.settings["blocks"], self.settings.get("dropout", 0.0),
+                   len(self.settings.get("quantiles") or [0]))
 
     def path(self, seed: int | None = None) -> Path:  # type: ignore[override]
         return baselines.MODELS / f"{self.variant}_seed{self.seed if seed is None else seed}.pt"
@@ -223,7 +241,10 @@ class GridModel(Model):
             return self.network(x)[0].float().cpu()
 
     def anomaly(self, cubes: data.Cubes, day) -> np.ndarray:
-        field = self.forward_day(cubes, day).numpy() * self.scale[:, None, None]
+        out = self.forward_day(cubes, day)
+        if out.ndim == 4:
+            out = out[:, out.shape[1] // 2]
+        field = out.numpy() * self.scale[:, None, None]
         field[~seafloor_mask()] = np.nan
         return field.astype("float32")
 

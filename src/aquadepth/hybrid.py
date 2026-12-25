@@ -135,7 +135,7 @@ class HybridModel(GridModel):
     def build(self, inputs: int):
         context = len(data.config()["context"])
         start = inputs - context if self.settings.get("conditioning", True) else None
-        network = Hybrid(inputs, self.settings, start)
+        network = Hybrid(inputs, self.settings, start, len(self.settings.get("quantiles") or [0]))
         weights = self.settings.get("pretrained")
         if weights:
             state = torch.load(weights, map_location="cpu", weights_only=True)

@@ -322,6 +322,11 @@ GROUPS = {
 }
 
 
+def salinity_jobs(only: list[str] | None = None) -> list[Job]:
+    """SMOS on its own provider: it is a model input and should not wait behind a thousand floats."""
+    return smos_jobs()
+
+
 def jobs(only: list[str] | None = None) -> list[Job]:
     result = []
     with warnings.catch_warnings():
