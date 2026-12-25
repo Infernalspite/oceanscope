@@ -29,3 +29,9 @@ __pycache__/
 .pytest_cache/
 node_modules/
 web/dist/
+
+# written by Earthdata sign-in; holds local paths
+.dodsrc
+.urs_cookies
+_netrc
+.netrc

@@ -142,8 +142,8 @@ A 30-day gap starts validation, calibration and test.
 - [x] Python 3.12 environment, pinned dependencies, test runner, CUDA PyTorch
 - [x] Linux container for CDO and xESMF; PostgreSQL + PostGIS container
 - [x] MLflow and DVC
-- [ ] Project owner creates the Copernicus Marine and NASA Earthdata accounts and logs in
-- [ ] One small sample downloaded from every data source
+- [x] Project owner creates the Copernicus Marine and NASA Earthdata accounts and logs in
+- [x] One small sample downloaded from every data source
 
 **Gate:** every source returns a sample and a tensor runs on the GPU.
 

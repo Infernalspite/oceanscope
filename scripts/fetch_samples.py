@@ -5,6 +5,7 @@ Run with:  python -I scripts/fetch_samples.py [--only name ...]
 
 import argparse
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import truststore
@@ -22,6 +23,11 @@ SAMPLES = Path(__file__).resolve().parents[1] / "data" / "samples"
 DAY = "2023-05-10"
 LAT = (10.0, 12.0)
 LON = (60.0, 62.0)
+# the whole project area, for sources whose daily files have gaps
+AREA_LAT = (5.0, 30.0)
+AREA_LON = (45.0, 105.0)
+# near-real-time feeds only keep recent years, so they need a recent day
+RECENT = (date.today() - timedelta(days=10)).isoformat()
 INCOIS = "https://erddap.incois.gov.in/erddap"
 
 
@@ -97,7 +103,7 @@ def smos() -> Path:
     server = "https://coastwatch.noaa.gov/erddap"
     # one day of satellite passes leaves gaps, so take the whole project area
     when = f"{DAY}T12:00:00Z"
-    return erddap_grid(server, "noaacwSMOSsssDaily", "sss", when, "smos", lat=(5, 30), lon=(45, 105))
+    return erddap_grid(server, "noaacwSMOSsssDaily", "sss", when, "smos", lat=AREA_LAT, lon=AREA_LON)
 
 
 def argo() -> Path:
@@ -144,39 +150,56 @@ def signed_in_copernicus():
 
 
 def insitu() -> Path:
-    """Gliders, ship CTD casts and other in-situ profiles."""
-    table = signed_in_copernicus().read_dataframe(
+    """One glider and one ship CTD file with observations inside the project area.
+
+    Fetched by name: they are rare here, and a short date window returns only floats, buoys and moorings.
+    The product's file index is no guide on its own, because boxes that cross the dateline look like
+    they lie inside the area. So the positions in each file are checked.
+    """
+    target = folder("insitu")
+    wanted = ("GL_PR_GL_2801950.nc", "AR_PR_CT_58UO.nc")
+    signed_in_copernicus().get(
         dataset_id="cmems_obs-ins_glo_phybgcwav_mynrt_na_irr",
         dataset_part="history",
-        variables=["TEMP"],
-        minimum_longitude=55,
-        maximum_longitude=75,
-        minimum_latitude=5,
-        maximum_latitude=25,
-        start_datetime="2023-05-01T00:00:00",
-        end_datetime="2023-05-05T00:00:00",
+        regex="(" + "|".join(name.replace(".", r"\.") for name in wanted) + ")$",
+        output_directory=target,
+        no_directories=True,
+        overwrite=True,
         disable_progress_bar=True,
     )
-    if table.empty:
-        raise ValueError("no in-situ records in the sample box")
-    path = folder("insitu") / "insitu.csv"
-    table.to_csv(path, index=False)
-    return path
+    missing = [name for name in wanted if not (target / name).exists()]
+    if missing:
+        raise ValueError(f"not downloaded: {missing}")
+    for name in wanted:
+        with xr.open_dataset(check_grid(target / name)) as ds:
+            lat, lon = ds["LATITUDE"].values, ds["LONGITUDE"].values
+            inside = (lat >= AREA_LAT[0]) & (lat <= AREA_LAT[1]) & (lon >= AREA_LON[0]) & (lon <= AREA_LON[1])
+            if not inside.any():
+                raise ValueError(f"{name} has no observations inside the project area")
+    return target / wanted[0]
 
 
-def copernicus(name: str, dataset: str, variables: list[str], depth: tuple | None = None):
+def copernicus(
+    name: str,
+    dataset: str,
+    variables: list[str],
+    depth: tuple | None = None,
+    day: str = DAY,
+    lat: tuple = LAT,
+    lon: tuple = LON,
+):
     def fetch() -> Path:
         copernicusmarine = signed_in_copernicus()
         extra = {"minimum_depth": depth[0], "maximum_depth": depth[1]} if depth else {}
         copernicusmarine.subset(
             dataset_id=dataset,
             variables=variables,
-            minimum_longitude=LON[0],
-            maximum_longitude=LON[1],
-            minimum_latitude=LAT[0],
-            maximum_latitude=LAT[1],
-            start_datetime=f"{DAY}T00:00:00",
-            end_datetime=f"{DAY}T23:59:59",
+            minimum_longitude=lon[0],
+            maximum_longitude=lon[1],
+            minimum_latitude=lat[0],
+            maximum_latitude=lat[1],
+            start_datetime=f"{day}T00:00:00",
+            end_datetime=f"{day}T23:59:59",
             output_directory=folder(name),
             output_filename=f"{name}.nc",
             overwrite=True,
@@ -189,7 +212,7 @@ def copernicus(name: str, dataset: str, variables: list[str], depth: tuple | Non
 
 
 # -------------------------------------------------------- NASA (Earthdata login)
-def nasa(name: str, short_name: str, **search):
+def nasa(name: str, short_name: str, lat: tuple = LAT, lon: tuple = LON, **search):
     def fetch() -> Path:
         import earthaccess
 
@@ -205,8 +228,8 @@ def nasa(name: str, short_name: str, **search):
         remote = earthaccess.open(found)[0]
         with xr.open_dataset(remote, engine="h5netcdf") as ds:
             for low, high, names, wrap in (
-                (*LAT, ("lat", "latitude"), False),
-                (*LON, ("lon", "longitude"), True),
+                (*lat, ("lat", "latitude"), False),
+                (*lon, ("lon", "longitude"), True),
             ):
                 coord = next(ds[n] for n in names if n in ds.variables)
                 values = coord.values % 360 if wrap else coord.values
@@ -236,9 +259,12 @@ SOURCES = {
         "ascat",
         "cmems_obs-wind_glo_phy_my_l3-metopb-ascat-asc-0.25deg_P1D-i",
         ["eastward_wind", "northward_wind"],
+        lat=AREA_LAT,
+        lon=AREA_LON,
     ),
+    # the 0.25 degree version of this product stops in 2009
     "wind_l4": copernicus(
-        "wind_l4", "cmems_obs-wind_glo_phy_my_l4_0.25deg_PT1H", ["eastward_wind", "northward_wind"]
+        "wind_l4", "cmems_obs-wind_glo_phy_my_l4_0.125deg_PT1H", ["eastward_wind", "northward_wind"]
     ),
     "ocean_colour": copernicus(
         "ocean_colour", "cmems_obs-oc_glo_bgc-plankton_my_l4-gapfree-multi-4km_P1D", ["CHL"]
@@ -250,17 +276,34 @@ SOURCES = {
     "sss_multiobs": copernicus("sss_multiobs", "cmems_obs-mob_glo_phy-sss_my_multi_P1D-m", ["sos"]),
     "insitu": insitu,
     # near-real-time feeds used by the operational mode
-    "duacs_nrt": copernicus("duacs_nrt", "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D", ["sla"]),
-    "ostia_nrt": copernicus("ostia_nrt", "METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", ["analysed_sst"]),
+    "duacs_nrt": copernicus(
+        "duacs_nrt", "cmems_obs-sl_glo_phy-ssh_nrt_allsat-l4-duacs-0.125deg_P1D", ["sla"], day=RECENT
+    ),
+    "ostia_nrt": copernicus(
+        "ostia_nrt", "METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2", ["analysed_sst"], day=RECENT
+    ),
     "wind_nrt": copernicus(
-        "wind_nrt", "cmems_obs-wind_glo_phy_nrt_l4_0.125deg_PT1H", ["eastward_wind", "northward_wind"]
+        "wind_nrt",
+        "cmems_obs-wind_glo_phy_nrt_l4_0.125deg_PT1H",
+        ["eastward_wind", "northward_wind"],
+        day=RECENT,
     ),
     "oscar_interim": nasa("oscar_interim", "OSCAR_L4_OC_INTERIM_V2.0"),
     "mur": nasa("mur", "MUR-JPL-L4-GLOB-v4.1"),
-    "smap": nasa("smap", "SMAP_JPL_L3_SSS_CAP_8DAY-RUNNINGMEAN_V5"),
+    "smap": nasa(
+        "smap",
+        "SMAP_JPL_L3_SSS_CAP_8DAY-RUNNINGMEAN_V5",
+        granule_name=f"SMAP_L3_SSS_{DAY.replace('-', '')}_8DAYS*",
+    ),
     "oscar": nasa("oscar", "OSCAR_L4_OC_FINAL_V2.0"),
     "ccmp": nasa("ccmp", "CCMP_WINDS_10M6HR_L4_V3.1"),
-    "nasa_colour": nasa("nasa_colour", "MODISA_L3m_CHL", granule_name="*.DAY.*9km*"),
+    "nasa_colour": nasa(
+        "nasa_colour",
+        "MODISA_L3m_CHL",
+        lat=AREA_LAT,
+        lon=AREA_LON,
+        granule_name=f"*.{DAY.replace('-', '')}.*DAY.*9km*",
+    ),
 }
 
 
