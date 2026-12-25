@@ -228,24 +228,76 @@ def incois_grid_query(info: dict, first: str, last: str) -> str:
     return ",".join(f"{name}{selectors}" for name in info["variables"])
 
 
+@cache
+def time_steps(server: str, dataset: str) -> list[str]:
+    """The times an ERDDAP grid really has. A request reaching past the last one is refused."""
+    response = http().get(f"{server}/griddap/{dataset}.csv0?time", timeout=300)
+    response.raise_for_status()
+    return response.text.split()
+
+
+def join_parts(parts: list[Path], path: Path) -> None:
+    """Consecutive pieces of one grid as a single compressed NetCDF, holding one time step at a time."""
+    import netCDF4
+
+    with netCDF4.Dataset(path, "w") as joined:
+        offset = 0
+        for part in parts:
+            with netCDF4.Dataset(part) as piece:
+                piece.set_auto_maskandscale(False)  # copy the stored values as they are
+                if not offset:
+                    joined.setncatts({k: piece.getncattr(k) for k in piece.ncattrs()})
+                    for name, dimension in piece.dimensions.items():
+                        joined.createDimension(name, None if name == "time" else len(dimension))
+                    for name, variable in piece.variables.items():
+                        attributes = {k: variable.getncattr(k) for k in variable.ncattrs()}
+                        copy = joined.createVariable(name, variable.dtype, variable.dimensions, zlib=True,
+                                                     fill_value=attributes.pop("_FillValue", None))
+                        copy.set_auto_maskandscale(False)
+                        copy.setncatts(attributes)
+                        if "time" not in variable.dimensions:
+                            copy[:] = variable[:]
+                steps = len(piece.dimensions["time"])
+                for name, variable in piece.variables.items():
+                    if "time" in variable.dimensions:
+                        for step in range(steps):
+                            joined[name][offset + step] = variable[step]
+                offset += steps
+
+
+def save_grid(info: dict, dataset: str, times: list[str], path: Path) -> None:
+    """The project area at these time steps, fetched in halves while the server says it is too much."""
+    query = incois_grid_query(info, times[0], times[-1])
+    try:
+        save(f"{INCOIS}/griddap/{dataset}.nc?{quote(query)}", path)
+    except requests.HTTPError as error:
+        if error.response.status_code != 413 or len(times) == 1:
+            raise
+        half = len(times) // 2
+        parts = [path.with_name(f"{path.name}{number}") for number in (1, 2)]
+        for part, chosen in zip(parts, (times[:half], times[half:]), strict=True):
+            save_grid(info, dataset, chosen, part)
+        join_parts(parts, path)
+        for part in parts:
+            part.unlink()
+
+
 def incois_jobs() -> list[Job]:
     jobs = []
     for dataset in INCOIS_GRIDS:
         try:
             info = coverage(INCOIS, dataset)
+            if not info["time_coverage_start"] or not {"latitude", "longitude"} <= set(info["dims"]):
+                continue
+            times = time_steps(INCOIS, dataset)
         except Exception as error:  # noqa: BLE001 - one missing dataset must not stop the rest
             print(f"INCOIS {dataset}: no description ({error})")
             continue
-        if not info["time_coverage_start"] or not {"latitude", "longitude"} <= set(info["dims"]):
-            continue
-        first, last = int(info["time_coverage_start"][:4]), int(info["time_coverage_end"][:4])
-        for year in range(first, last + 1):
+        for year in sorted({t[:4] for t in times}):
+            chosen = [t for t in times if t[:4] == year]
 
-            def run(path: Path, dataset=dataset, info=info, year=year) -> None:
-                start = max(f"{year}-01-01", info["time_coverage_start"])
-                end = min(f"{year}-12-31", info["time_coverage_end"])
-                query = incois_grid_query(info, f"{start}T00:00:00Z", f"{end}T23:59:59Z")
-                save(f"{INCOIS}/griddap/{dataset}.nc?{quote(query)}", path)
+            def run(path: Path, dataset=dataset, info=info, chosen=chosen) -> None:
+                save_grid(info, dataset, chosen, path)
 
             target = DATA / "raw" / "incois" / dataset / f"{year}.nc"
             jobs.append(Job("incois", target, run, 1))

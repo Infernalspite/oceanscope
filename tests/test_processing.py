@@ -1,7 +1,11 @@
+import re
 from datetime import date
+from urllib.parse import unquote
 
+import netCDF4
 import numpy as np
 import pandas as pd
+import requests
 import xarray as xr
 
 from oceandata import masks, open_sources, process, profiles, regrid
@@ -125,3 +129,35 @@ def test_floats_of_the_evaluation_years_are_downloaded_first(monkeypatch):
     monkeypatch.setattr(open_sources, "_argo_index", lambda *_args, **_kwargs: index)
     jobs = [job for job in open_sources.argo_jobs() if job.source == "argo"]
     assert {job.target.name: job.priority for job in jobs} == {"11_prof.nc": 2, "22_prof.nc": 1}
+
+
+def test_a_year_too_big_for_the_server_is_fetched_in_pieces_and_joined(monkeypatch, tmp_path):
+    times = [f"2012-01-0{day}T00:00:00Z" for day in range(1, 6)]
+    asked = []
+
+    def save(url, path, timeout=900):  # a server that gives at most two time steps
+        first, last = (times.index(t) for t in re.findall(r"2012-01-0\dT00:00:00Z", unquote(url))[:2])
+        asked.append(last - first + 1)
+        if last - first + 1 > 2:
+            response = requests.Response()
+            response.status_code = 413
+            raise requests.HTTPError(response=response)
+        with netCDF4.Dataset(path, "w") as ds:
+            ds.title = "pieces"
+            ds.createDimension("time", last - first + 1)
+            ds.createDimension("latitude", 3)
+            ds.createVariable("time", "f8", ("time",))[:] = np.arange(first, last + 1)
+            ds.createVariable("latitude", "f4", ("latitude",))[:] = [5, 6, 7]
+            chl = ds.createVariable("CHL", "f4", ("time", "latitude"), fill_value=-999.0)
+            chl[:] = np.ma.masked_invalid([[day, np.nan, day + 0.5] for day in range(first, last + 1)])
+
+    monkeypatch.setattr(open_sources, "save", save)
+    target = tmp_path / "2012.nc.part"
+    open_sources.save_grid({"dims": ["time", "latitude"], "variables": ["CHL"]}, "some_dataset", times, target)
+    with netCDF4.Dataset(target) as joined:
+        assert joined.title == "pieces" and list(joined["time"][:]) == [0, 1, 2, 3, 4]
+        assert list(joined["latitude"][:]) == [5, 6, 7]
+        assert joined["CHL"][:].mask[:, 1].all()
+        assert np.array_equal(joined["CHL"][:, 2], np.arange(5) + 0.5)
+    assert asked == [5, 2, 3, 1, 2]
+    assert [p.name for p in tmp_path.iterdir()] == ["2012.nc.part"]
