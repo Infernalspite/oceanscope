@@ -32,13 +32,17 @@ def main() -> int:
     warnings.filterwarnings("ignore")
     overrides = {k: v for k, v in (("lags", args.lags), ("epochs", args.epochs)) if v is not None}
     family = MODELS[args.model]
-    data.prepare()
+    if not args.no_fit:  # scoring a saved model again must not move the scaling under it
+        data.prepare()
 
     models, notes = {}, []
     for seed in args.seeds:
         if args.no_fit:
             stem = args.variant or args.model
             model = family.load(family(seed, stem).path())
+            if data.statistics_changed(model.settings.get("fitted_on")):
+                print(f"{stem} seed {seed} was fitted with other input scaling; run without --no-fit to fit it again.")
+                return 1
         else:
             model = family(seed, args.variant, **overrides)
             lags = tuple(model.settings["lags"])

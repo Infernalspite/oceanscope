@@ -418,16 +418,15 @@ class Cubes:
         floor = np.log1p(indices.bathymetry()) / np.log(6000) * 2 - 1
         return np.stack([lat, lon, floor]).astype("float32")
 
-    def context(self, day) -> np.ndarray:
-        domain = load_domain()
-        plane = (domain.lat.size, domain.lon.size)
+    def context(self, day, rows: slice = slice(None), columns: slice = slice(None)) -> np.ndarray:
+        static = self.static[:, rows, columns]
         angle = harmonics(np.array([day], "datetime64[D]"), 1)[0]
         values = [angle[2], angle[1]]
         for series, mean, spread in self.index_series:
             value, _ = indices.daily(series, np.array([day], "datetime64[D]"))
             values.append((float(value[0]) - mean) / spread)
-        maps = [np.full(plane, v, "float32") for v in values]
-        return np.concatenate([np.stack(maps), self.static])
+        maps = [np.full(static.shape[1:], v, "float32") for v in values]
+        return np.concatenate([np.stack(maps), static])
 
     @property
     def size(self) -> int:
@@ -443,13 +442,13 @@ class Cubes:
         for lag in self.lags:
             year, position = self._locate(np.datetime64(day, "D") - np.timedelta64(lag, "D"))
             if year in self.inputs_of:
-                values = self.inputs_of[year][position][self.index][:, rows, columns]
-                flags = self.masks_of[year][position][self.index][:, rows, columns]
+                # cut the window before choosing channels: choosing copies, and a day is ten patches big
+                values = self.inputs_of[year][position, :, rows, columns][self.index]
+                flags = self.masks_of[year][position, :, rows, columns][self.index]
             else:
-                shape = np.zeros((len(self.index), *self.static.shape[1:]))[:, rows, columns].shape
-                values, flags = np.zeros(shape), np.zeros(shape)
+                values = flags = np.zeros((len(self.index), *self.static[0, rows, columns].shape))
             parts += [np.asarray(values, "float32"), np.asarray(flags, "float32")]
-        parts.append(self.context(day)[:, rows, columns])
+        parts.append(self.context(day, rows, columns))
         return np.concatenate(parts)
 
     def target(self, day, window: tuple | None = None) -> np.ndarray:

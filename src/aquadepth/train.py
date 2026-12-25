@@ -138,9 +138,11 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
     resume = path.with_suffix(path.suffix + ".resume")
     start, best, history = 0, math.inf, []
     path.parent.mkdir(parents=True, exist_ok=True)
+    # the scaling is part of the shape: a best epoch from other scaling must not be carried over
+    shape = (cubes.size, len(days), settings["epochs"], cubes.stats["meta"]["fingerprint"])
     if resume.exists():
         state = torch.load(resume, map_location=device(), weights_only=False)
-        if state["shape"] == (cubes.size, len(days), settings["epochs"]):
+        if state["shape"] == shape:
             network.load_state_dict(state["network"])
             optimiser.load_state_dict(state["optimiser"])
             schedule.load_state_dict(state["schedule"])
@@ -192,7 +194,7 @@ def fit_network(network, cubes: data.Cubes, days: np.ndarray, settings: dict, pa
             torch.save(network.state_dict(), path)
         torch.save({"network": network.state_dict(), "optimiser": optimiser.state_dict(),
                     "schedule": schedule.state_dict(), "epoch": epoch + 1, "best": best, "history": history,
-                    "shape": (cubes.size, len(days), settings["epochs"])}, resume)
+                    "shape": shape}, resume)
     network.load_state_dict(torch.load(path, map_location=device(), weights_only=True))
     resume.unlink(missing_ok=True)
     return {"best": best, "history": history}

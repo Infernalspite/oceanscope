@@ -4,6 +4,7 @@ The grid is 12 x 16 cells with one row of land. Temperature below the surface de
 temperature and sea level anomalies, so a model that learns anything must beat the climatology.
 """
 
+import shutil
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -204,6 +205,8 @@ def world(ocean):
 
     with pytest.MonkeyPatch.context() as patch:
         _point_project_at(patch, ocean)
+        # no test file sees the models and calibrations another one saved (this is the temporary folder)
+        shutil.rmtree(ocean.root / "models", ignore_errors=True)
         data.statistics.cache_clear()
         yield ocean
     data.statistics.cache_clear()

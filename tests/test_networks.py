@@ -1,6 +1,12 @@
 """The gridded networks: shapes, the loss, and that a short training run learns the synthetic ocean."""
 
+import copy
+import importlib.util
+import sys
+from pathlib import Path
+
 import numpy as np
+import pytest
 import torch
 
 from aquadepth import baselines, train
@@ -9,6 +15,7 @@ from modelmatch import compare
 
 SETTINGS = {"width": 16, "blocks": 2, "patch": 12, "batch": 4, "accumulate": 1, "epochs": 4,
             "steps_per_epoch": 40, "lr": 0.004, "gradient_weight": 0.3, "lags": [0]}
+SHORT = SETTINGS | {"width": 8, "blocks": 1, "epochs": 2, "steps_per_epoch": 2}
 
 
 def test_cnn_keeps_the_grid_size():
@@ -53,3 +60,40 @@ def test_short_training_beats_climatology_and_survives_reload(world, cubes):
     day = cubes.validation.days()[30]
     assert np.allclose(again.anomaly(cubes.validation, day), model.anomaly(cubes.validation, day),
                        equal_nan=True, atol=1e-3)
+
+
+def test_a_stopped_run_resumes_only_while_the_input_scaling_is_the_same(world, cubes, tmp_path):
+    class Stopped(Exception):
+        pass
+
+    def run(samples, lines, stop=False):
+        def log(text):
+            lines.append(text)
+            if stop and text.startswith("epoch 2"):  # the first epoch is saved by now
+                raise Stopped
+
+        network = CNN(samples.size, width=SHORT["width"], blocks=SHORT["blocks"])
+        train.fit_network(network, samples, samples.days(), SHORT, tmp_path / "weights", log=log)
+
+    other = copy.copy(cubes.train)
+    other.stats = other.stats | {"meta": other.stats["meta"] | {"fingerprint": "older"}}
+    for later, resumes in ((cubes.train, True), (other, False)):
+        with pytest.raises(Stopped):
+            run(cubes.train, [], stop=True)
+        lines = []
+        run(later, lines)
+        assert ("resuming at epoch 2" in lines) is resumes
+
+
+def test_a_saved_network_with_other_input_scaling_is_not_scored_again(world, cubes, monkeypatch, capsys):
+    model = train.GridModel(seed=0, variant="stale", **SHORT)
+    model.fit(cubes.train, cubes.train.days(), log=lambda *_: None)
+    model.settings["fitted_on"]["statistics"] = "older"
+    model.save()
+    spec = importlib.util.spec_from_file_location("train_script", Path(__file__).parents[1] / "scripts" / "train.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(sys, "argv", ["train.py", "cnn", "--no-fit", "--variant", "stale"])
+    assert script.main() == 1
+    assert "other input scaling" in capsys.readouterr().out
+    model.path().unlink()
