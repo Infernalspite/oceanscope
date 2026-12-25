@@ -47,7 +47,8 @@ def main() -> int:
             models[name].save()
     # the record with the fewest days, should the saved models differ
     records = [getattr(model, "fitted_on", None) for model in models.values()]
-    notes += data.training_notes(min(records, key=lambda r: r["days"]) if all(records) else None)
+    fitted = data.training_notes(min(records, key=lambda r: r["days"]) if all(records) else None)
+    notes += fitted
 
     samples = evaluate.argo_samples(args.split)
     if samples.empty:
@@ -81,7 +82,7 @@ def main() -> int:
     path = report.write(f"baselines{suffix}", f"Baselines against Argo ({args.split})", tables, notes)
     if grid_tables:
         report.write(f"baselines_grid{suffix}", f"Baselines against the reanalysis ({args.split})",
-                     grid_tables, ["Every sea cell, every fifth day."])
+                     grid_tables, ["Every sea cell, every fifth day.", *fitted])
     print(f"wrote {path}")
     return 0
 
