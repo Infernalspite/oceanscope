@@ -116,6 +116,21 @@ def test_a_mooring_that_lists_its_depths_once_gives_a_row_a_day(tmp_path):
     assert np.allclose([row["t10"] for row in rows], [27.0, 25.0], atol=0.01)
 
 
+def test_surface_readings_that_cannot_be_right_are_dropped(tmp_path):
+    xr.Dataset(
+        {"TEMP": (("TIME", "DEPTH"), [[29.0], [-2.0], [38.8], [np.nan]]),
+         "PSAL": (("TIME", "DEPTH"), [[35.0], [36.0], [0.0], [np.nan]]),
+         "LATITUDE": ("TIME", [10.0, 11.0, 12.0, 13.0]), "LONGITUDE": ("TIME", np.full(4, 65.0))},
+        coords={"TIME": pd.date_range("2021-03-01", periods=4)},
+    ).to_netcdf(tmp_path / "intake.nc")
+
+    table = profiles.surface_file(tmp_path / "intake.nc", "TS")
+
+    assert table.lat.tolist() == [10.0, 11.0]  # nothing usable in the third and fourth records
+    assert table.sss.tolist() == [35.0, 36.0]
+    assert table.sst.iloc[0] == 29.0 and np.isnan(table.sst.iloc[1])
+
+
 def test_the_depths_are_read_once():
     assert profiles.depths() is profiles.depths()
 

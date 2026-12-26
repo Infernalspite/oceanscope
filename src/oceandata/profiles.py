@@ -83,6 +83,10 @@ def plausible(depth: np.ndarray, temperature: np.ndarray) -> np.ndarray:
     return (temperature >= low) & (temperature <= high)
 
 
+def plausible_salinity(salinity: np.ndarray) -> np.ndarray:
+    return (salinity > 2) & (salinity < 43)
+
+
 def stuck_sensor(depth: np.ndarray, temperature: np.ndarray) -> bool:
     """The same reading over 200 m of water column means the sensor did not respond."""
     upper = depth < 500
@@ -121,7 +125,7 @@ def record(source: str, platform: str, cycle: int, time, lat: float, lon: float,
     valid &= plausible(np.where(valid, depth, 0.0), np.where(valid, temperature, 0.0))
     if not valid.any():
         return None
-    salinity = np.where((salinity > 2) & (salinity < 43), salinity, np.nan)
+    salinity = np.where(plausible_salinity(salinity), salinity, np.nan)
     theta = potential_temperature(temperature[valid], salinity[valid], pressure[valid], lon, lat)
     t = to_levels(depth[valid], theta)
     if not np.isfinite(t).any():
@@ -325,6 +329,12 @@ def surface_file(path: Path, platform_type: str) -> pd.DataFrame | None:
             values = values[np.arange(len(values)), order]
         table[column] = values
     table = pd.DataFrame(table).dropna(subset=["lat", "lon"])
+    # the delivered flags let faulty sensors through here too: the same limits as for profiles
+    table["sst"] = table.sst.where(plausible(0.0, table.sst))
+    table["sss"] = table.sss.where(plausible_salinity(table.sss))
+    table = table.dropna(subset=["sst", "sss"], how="all")
+    if table.empty:
+        return None
     table["i"] = np.floor((table.lat - 5) / 0.25).astype(int)
     table["j"] = np.floor((table.lon - 45) / 0.25).astype(int)
     daily = table.groupby(["time", "i", "j"], as_index=False)[["lat", "lon", "sst", "sss"]].mean()

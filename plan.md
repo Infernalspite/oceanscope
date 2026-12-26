@@ -42,6 +42,8 @@ On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, af
 
 The real data is prepared for 2010 to 2026 (`data/processed/`, `data/cache/`), with statistics from all 4,018 training days. Only Copernicus ocean colour has no training data yet.
 
+Observation tables are built from the finished downloads (26 December): Argo 138,114 profiles, INCOIS floats 45,496, moorings 71,400 daily profiles, XBT 129,865, CTD 6,947, bottle 8,717, glider 7,903, BGC-Argo 13,683, and daily surface means from drifters and ship intakes. Training and scoring use none of the ship, mooring or glider tables. The surface tables now drop temperatures outside 15–36 °C and salinities outside 2–43, as the profile tables do. Downloaded but read by nothing yet: ship-borne current profiles (ADCP, about 187,000 records in the area).
+
 Baselines on real data (RMSE in °C against 2021 Argo, 3,555 profiles from 89 floats; surface / 50-200 m): climatology 0.68 / 1.31, ridge 0.42 / 1.07, LightGBM 0.46 / 1.01, per-pixel network 0.47 / 1.04; GLORYS, which has the floats assimilated, 0.40 / 0.98. Full tables: `reports/baselines.md`.
 
 **First AquaDepth CNN on real data (26 December, `reports/cnn.md`):** one seed, 30 epochs, 50 minutes on the 4 GB card: 0.44 / 1.08. **Phase 3 not passed:** 1.082 against ridge's 1.073 at 50-200 m (17.5% below climatology, so that half holds). Two things hold it back. It overfits: the score against GLORYS on 2021 was best at epoch 3 and stayed worse while the training loss kept falling. And it copies GLORYS's warm bias: +0.35 °C against the floats at 50-200 m (GLORYS +0.34, ridge +0.22); the error around that bias, 1.03 °C, is already smaller than ridge's 1.05 °C.
@@ -194,8 +196,8 @@ Each phase is built on a branch `phase/NN`, pushed as work progresses. When its 
 - [x] Area-weighted regridding, cross-checked against CDO and xESMF
 - [x] Argo: good QC flags, adjusted values, pressure to depth, in-situ to potential temperature, 15 levels without bridging large gaps
 - [ ] Backfill all datasets (2010–2025; 1993–2009 surface fields for pretraining) (running)
-- [ ] INCOIS gridded Argo, value-added products and Indian floats ingested
-- [ ] Gliders, CTD and BGC-Argo ingested
+- [x] INCOIS gridded Argo, value-added products and Indian floats ingested
+- [x] Gliders, CTD and BGC-Argo ingested
 - [ ] Zarr/NetCDF stores, PostGIS tables, DVC snapshot
 
 **Gate:** coverage report for every dataset and year, one plot per field, data tests pass.
