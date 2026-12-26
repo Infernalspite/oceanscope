@@ -216,14 +216,34 @@ def bgc_file(path: Path) -> list[dict]:
 
 
 # ---------------------------------------------------------------- Copernicus in-situ files
-def _insitu_values(ds: xr.Dataset, name: str, shape: tuple) -> np.ndarray:
+BLOCK = 20_000  # most time steps read at once: the largest file has two million, far beyond memory
+
+
+def _records(variable: xr.DataArray, steps: np.ndarray | None) -> np.ndarray:
+    """The values of one variable at these time steps (all of them if not said)."""
+    if steps is None:
+        return variable.values
+    if "TIME" not in variable.dims:  # a depth listed once serves every record
+        return np.broadcast_to(variable.values, (len(steps), *variable.shape))
+    span = variable.isel(TIME=slice(steps[0], steps[-1] + 1)).transpose("TIME", ...)
+    return span.values[steps - steps[0]]
+
+
+def _insitu_values(ds: xr.Dataset, name: str, shape: tuple, steps: np.ndarray | None = None) -> np.ndarray:
     if name not in ds:
         return np.full(shape, np.nan)
-    values = ds[name].values.astype("float64")
+    values = _records(ds[name], steps).astype("float64")
     flag = f"{name}_QC"
     if flag in ds:
-        values = np.where(np.isin(ds[flag].values, (1, 2)), values, np.nan)
+        values = np.where(np.isin(_records(ds[flag], steps), (1, 2)), values, np.nan)
     return values
+
+
+def _runs(ds: xr.Dataset, steps: np.ndarray) -> list[np.ndarray]:
+    """`steps` cut into pieces that can be read one at a time, without unpacking a chunk twice."""
+    chunk = (ds["TEMP"].encoding.get("chunksizes") or (1,))[0]
+    size = chunk * (BLOCK // chunk) if chunk <= BLOCK else BLOCK
+    return np.split(steps, np.flatnonzero(np.diff(steps // size)) + 1)
 
 
 def _position(ds: xr.Dataset) -> tuple[np.ndarray, np.ndarray]:
@@ -242,23 +262,33 @@ def insitu_file(path: Path, platform_type: str) -> list[dict]:
         if "TEMP" not in ds or "TIME" not in ds.dims or "DEPTH" not in ds.dims:
             return []
         lat, lon = _position(ds)
-        inside = (lat >= BOX_LAT[0]) & (lat <= BOX_LAT[1]) & (lon >= BOX_LON[0]) & (lon <= BOX_LON[1])
-        if not inside.any():
+        inside = np.flatnonzero((lat >= BOX_LAT[0]) & (lat <= BOX_LAT[1])
+                                & (lon >= BOX_LON[0]) & (lon <= BOX_LON[1]))
+        if not len(inside):
             return []
-        ds = ds.isel(TIME=np.flatnonzero(inside)).load()
-    lat, lon = _position(ds)
-    shape = (ds.sizes["TIME"], ds.sizes["DEPTH"])
-    values = {name: _insitu_values(ds.transpose("TIME", "DEPTH", ...), name, shape)
-              for name in ("PRES", "DEPH", "TEMP", "PSAL")}
-    platform = ds.attrs.get("platform_code") or path.stem
-    times = ds["TIME"].values
-    groups: list = [[i] for i in range(shape[0])]
+        platform = ds.attrs.get("platform_code") or path.stem
+        times = ds["TIME"].values
+        rows, done = [], 0
+        # a day of a mooring is averaged together, so those files, all small, are read in one piece
+        for steps in [inside] if platform_type == "MO" else _runs(ds, inside):
+            shape = (len(steps), ds.sizes["DEPTH"])
+            values = {name: _insitu_values(ds, name, shape, steps)
+                      for name in ("PRES", "DEPH", "TEMP", "PSAL")}
+            rows += _insitu_rows(platform_type, platform, done, times[steps], lat[steps], lon[steps], values)
+            done += len(steps)
+    return rows
+
+
+def _insitu_rows(platform_type: str, platform: str, first_number: int, times: np.ndarray,
+                 lat: np.ndarray, lon: np.ndarray, values: dict[str, np.ndarray]) -> list[dict]:
+    """Table rows from (record, depth) arrays. `first_number` counts the records read before these."""
+    groups: list = [[i] for i in range(len(times))]
     if platform_type == "MO":
         day = times.astype("datetime64[D]")
         groups = [np.flatnonzero(day == d) for d in np.unique(day)]
         times = day.astype("datetime64[ns]")
     rows = []
-    for number, members in enumerate(groups):
+    for number, members in enumerate(groups, first_number):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # a sensor with no good value all day stays missing
             mean = {name: np.nanmean(v[members], axis=0) for name, v in values.items()}

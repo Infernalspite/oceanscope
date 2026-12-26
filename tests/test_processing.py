@@ -82,6 +82,40 @@ def test_profile_rows_are_checked():
     assert pacific is None
 
 
+def test_a_ship_file_read_in_pieces_gives_the_same_profiles(monkeypatch, tmp_path):
+    temperature = 28.0 - 0.5 * np.arange(6)[:, None] - np.arange(4)[None, :]
+    xr.Dataset(
+        {"TEMP": (("TIME", "DEPTH"), temperature), "TEMP_QC": (("TIME", "DEPTH"), np.ones((6, 4))),
+         "DEPH": (("TIME", "DEPTH"), np.tile([2.0, 10.0, 20.0, 30.0], (6, 1))),
+         "LATITUDE": ("TIME", [15.0, 15.0, 50.0, 15.0, 15.0, 15.0]),  # the third cast is elsewhere
+         "LONGITUDE": ("TIME", np.full(6, 65.0))},
+        coords={"TIME": pd.date_range("2021-03-01", periods=6)},
+    ).to_netcdf(tmp_path / "ship.nc", encoding={"TEMP": {"chunksizes": (2, 4)}})
+
+    whole = pd.DataFrame(profiles.insitu_file(tmp_path / "ship.nc", "XB"))
+    monkeypatch.setattr(profiles, "BLOCK", 2)
+    pieces = pd.DataFrame(profiles.insitu_file(tmp_path / "ship.nc", "XB"))
+
+    assert pieces.equals(whole)
+    assert pieces["cycle"].tolist() == [0, 1, 2, 3, 4]
+    assert np.allclose(pieces["t0"], [28.0, 27.5, 26.5, 26.0, 25.5], atol=0.01)
+
+
+def test_a_mooring_that_lists_its_depths_once_gives_a_row_a_day(tmp_path):
+    warm = np.repeat([[28.0, 27.0], [26.0, 25.0]], 24, axis=0)  # two days of hourly records
+    xr.Dataset(
+        {"TEMP": (("TIME", "DEPTH"), warm), "DEPH": ("DEPTH", [1.0, 10.0]),
+         "LATITUDE": ((), 15.0), "LONGITUDE": ((), 65.0)},
+        coords={"TIME": pd.date_range("2021-03-01", periods=48, freq="h")},
+    ).to_netcdf(tmp_path / "mooring.nc")
+
+    rows = profiles.insitu_file(tmp_path / "mooring.nc", "MO")
+
+    assert [str(row["time"].date()) for row in rows] == ["2021-03-01", "2021-03-02"]
+    assert np.allclose([row["t0"] for row in rows], [28.0, 26.0], atol=0.01)
+    assert np.allclose([row["t10"] for row in rows], [27.0, 25.0], atol=0.01)
+
+
 def test_the_depths_are_read_once():
     assert profiles.depths() is profiles.depths()
 
