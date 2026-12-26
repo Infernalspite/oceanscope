@@ -5,6 +5,7 @@ from urllib.parse import unquote
 import netCDF4
 import numpy as np
 import pandas as pd
+import pytest
 import requests
 import xarray as xr
 
@@ -131,33 +132,69 @@ def test_floats_of_the_evaluation_years_are_downloaded_first(monkeypatch):
     assert {job.target.name: job.priority for job in jobs} == {"11_prof.nc": 2, "22_prof.nc": 1}
 
 
+GRID = {"dims": ["time", "latitude"], "variables": ["CHL"]}
+DAYS = [f"2012-01-0{day}T00:00:00Z" for day in range(1, 8)]
+
+
+def days_asked(url):
+    """Positions in DAYS of the first and last day an ERDDAP request names."""
+    return tuple(DAYS.index(t) for t in re.findall(r"2012-01-0\dT00:00:00Z", unquote(url))[:2])
+
+
+def write_grid(path, first, last):
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.title = "pieces"
+        ds.createDimension("time", last - first + 1)
+        ds.createDimension("latitude", 3)
+        ds.createVariable("time", "f8", ("time",))[:] = np.arange(first, last + 1)
+        ds.createVariable("latitude", "f4", ("latitude",))[:] = [5, 6, 7]
+        chl = ds.createVariable("CHL", "f4", ("time", "latitude"), fill_value=-999.0)
+        chl[:] = np.ma.masked_invalid([[day, np.nan, day + 0.5] for day in range(first, last + 1)])
+
+
 def test_a_year_too_big_for_the_server_is_fetched_in_pieces_and_joined(monkeypatch, tmp_path):
-    times = [f"2012-01-0{day}T00:00:00Z" for day in range(1, 6)]
     asked = []
 
     def save(url, path, timeout=900):  # a server that gives at most two time steps
-        first, last = (times.index(t) for t in re.findall(r"2012-01-0\dT00:00:00Z", unquote(url))[:2])
+        first, last = days_asked(url)
         asked.append(last - first + 1)
         if last - first + 1 > 2:
             response = requests.Response()
             response.status_code = 413
             raise requests.HTTPError(response=response)
-        with netCDF4.Dataset(path, "w") as ds:
-            ds.title = "pieces"
-            ds.createDimension("time", last - first + 1)
-            ds.createDimension("latitude", 3)
-            ds.createVariable("time", "f8", ("time",))[:] = np.arange(first, last + 1)
-            ds.createVariable("latitude", "f4", ("latitude",))[:] = [5, 6, 7]
-            chl = ds.createVariable("CHL", "f4", ("time", "latitude"), fill_value=-999.0)
-            chl[:] = np.ma.masked_invalid([[day, np.nan, day + 0.5] for day in range(first, last + 1)])
+        write_grid(path, first, last)
 
     monkeypatch.setattr(open_sources, "save", save)
     target = tmp_path / "2012.nc.part"
-    open_sources.save_grid({"dims": ["time", "latitude"], "variables": ["CHL"]}, "some_dataset", times, target)
+    open_sources.save_grid(GRID, "some_dataset", DAYS[:5], target)
     with netCDF4.Dataset(target) as joined:
         assert joined.title == "pieces" and list(joined["time"][:]) == [0, 1, 2, 3, 4]
         assert list(joined["latitude"][:]) == [5, 6, 7]
         assert joined["CHL"][:].mask[:, 1].all()
         assert np.array_equal(joined["CHL"][:, 2], np.arange(5) + 0.5)
     assert asked == [5, 2, 3, 1, 2]
+    assert [p.name for p in tmp_path.iterdir()] == ["2012.nc.part"]
+
+
+def test_a_dropped_connection_costs_one_piece_of_a_long_run(monkeypatch, tmp_path):
+    asked, line_drops = [], [True]
+
+    def save(url, path, timeout=900):
+        first, last = days_asked(url)
+        asked.append((first, last))
+        if first == 6 and line_drops:  # once, half way through the last piece
+            line_drops.pop()
+            path.write_bytes(b"half a file")
+            raise requests.ConnectionError("Read timed out")
+        write_grid(path, first, last)
+
+    monkeypatch.setattr(open_sources, "save", save)
+    monkeypatch.setattr(open_sources, "STEPS_AT_ONCE", 3)
+    target = tmp_path / "2012.nc.part"
+    with pytest.raises(requests.ConnectionError):
+        open_sources.save_grid(GRID, "some_dataset", DAYS, target)
+    open_sources.save_grid(GRID, "some_dataset", DAYS, target)
+    assert asked == [(0, 2), (3, 5), (6, 6), (6, 6)]  # the first two pieces are not asked for again
+    with netCDF4.Dataset(target) as joined:
+        assert list(joined["time"][:]) == list(range(7))
     assert [p.name for p in tmp_path.iterdir()] == ["2012.nc.part"]

@@ -58,6 +58,8 @@ INCOIS_GRIDS = (
 )
 INSITU = "cmems_obs-ins_glo_phybgcwav_mynrt_na_irr"
 INSITU_BATCH = 100
+# time steps to one INCOIS request: a month of a daily grid, minutes rather than hours of a slow server
+STEPS_AT_ONCE = 31
 
 _local = threading.local()
 
@@ -266,20 +268,30 @@ def join_parts(parts: list[Path], path: Path) -> None:
 
 
 def save_grid(info: dict, dataset: str, times: list[str], path: Path) -> None:
-    """The project area at these time steps, fetched in halves while the server says it is too much."""
-    query = incois_grid_query(info, times[0], times[-1])
-    try:
-        save(f"{INCOIS}/griddap/{dataset}.nc?{quote(query)}", path)
-    except requests.HTTPError as error:
-        if error.response.status_code != 413 or len(times) == 1:
-            raise
-        half = len(times) // 2
-        parts = [path.with_name(f"{path.name}{number}") for number in (1, 2)]
-        for part, chosen in zip(parts, (times[:half], times[half:]), strict=True):
-            save_grid(info, dataset, chosen, part)
-        join_parts(parts, path)
-        for part in parts:
-            part.unlink()
+    """The project area at these time steps, at most STEPS_AT_ONCE of them to a request.
+
+    A request the server still calls too big is halved. A piece that has arrived stays on disk until the
+    whole is written, so a dropped connection costs that piece and not the year."""
+    if len(times) <= STEPS_AT_ONCE:
+        query = incois_grid_query(info, times[0], times[-1])
+        try:
+            save(f"{INCOIS}/griddap/{dataset}.nc?{quote(query)}", path)
+            return
+        except requests.HTTPError as error:
+            if error.response.status_code != 413 or len(times) == 1:
+                raise
+        pieces = [times[: len(times) // 2], times[len(times) // 2 :]]
+    else:
+        pieces = [times[start : start + STEPS_AT_ONCE] for start in range(0, len(times), STEPS_AT_ONCE)]
+    parts = [path.with_name(f"{path.name}{number}") for number in range(1, len(pieces) + 1)]
+    for part, chosen in zip(parts, pieces, strict=True):
+        if not part.exists():  # an earlier try may have got this far
+            arriving = path.with_name(f"{part.name}.new")
+            save_grid(info, dataset, chosen, arriving)
+            arriving.replace(part)
+    join_parts(parts, path)
+    for part in parts:
+        part.unlink()
 
 
 def incois_jobs() -> list[Job]:
