@@ -4,12 +4,12 @@ The one live document: where things stand, the idea, the architecture and the ta
 
 Detail: [ideation-expanded.md](ideation-expanded.md) (reasoning), [docs/datasets.md](docs/datasets.md) (every dataset), [docs/traceability.md](docs/traceability.md) (ideation item to phase), [docs/setup.md](docs/setup.md) (environment).
 
-## 1. Where things stand (25 December 2026)
+## 1. Where things stand (26 December 2026)
 
 **Read this first in a new session.**
 
 ### Built
-Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has been run on real data**, so nothing is merged into `main`, no issue is ticked and the AquaDepth network has not been trained on real data (simple baselines have, below). `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
+Code for phases 1 to 13 is written and pushed, one branch per phase (`phase/01` to `phase/13`, each containing the ones before; `phase/13` is the newest). It is tested on a small synthetic ocean. **No phase gate after Phase 0 has passed**, so nothing is merged into `main` and no issue is ticked. Phase 3 has been tried once on real data and missed (below); the later gates have not been run. `main` is what the GitHub page shows first, so that page still describes Phase 0 only.
 
 Checked on 25 December:
 - Whole test suite in the project, with real data present: 139 passed, 1 skipped. Two leaks between test files were fixed on the way (`tests/conftest.py`).
@@ -40,9 +40,11 @@ On 25 December: `inputs` finished (223 files) and `smos` finished (198 files, af
 
 **Disk (25 December): the full record fits on this laptop.** 123 GB free as Windows shows it; roughly 60 GB more is expected, counting preparation of the pretraining years (a rough figure: several datasets have no file yet to measure). Downloads stop on their own at 25 GB free. INCOIS, Argo and SMOS files are now held NTFS-compressed (same bytes to every reader), which saved about 19 GB. Cloud or external storage is not needed for now.
 
-The real data is prepared for 2010 to 2026 (`data/processed/`, `data/cache/`), with statistics from 3,984 of the 4,018 training days. Only Copernicus ocean colour has no training data yet.
+The real data is prepared for 2010 to 2026 (`data/processed/`, `data/cache/`), with statistics from all 4,018 training days. Only Copernicus ocean colour has no training data yet.
 
-Baselines on real data (RMSE in °C against 2021 Argo, 2,772 profiles from 65 floats; surface / 50-200 m): climatology 0.71 / 1.34, ridge 0.45 / 1.07, LightGBM 0.48 / 1.01, per-pixel network 0.48 / 1.04; GLORYS, which has the floats assimilated, 0.43 / 0.99. Full tables: `reports/baselines.md`.
+Baselines on real data (RMSE in °C against 2021 Argo, 3,555 profiles from 89 floats; surface / 50-200 m): climatology 0.68 / 1.31, ridge 0.42 / 1.07, LightGBM 0.46 / 1.01, per-pixel network 0.47 / 1.04; GLORYS, which has the floats assimilated, 0.40 / 0.98. Full tables: `reports/baselines.md`.
+
+**First AquaDepth CNN on real data (26 December, `reports/cnn.md`):** one seed, 30 epochs, 50 minutes on the 4 GB card: 0.44 / 1.08. **Phase 3 not passed:** 1.082 against ridge's 1.073 at 50-200 m (17.5% below climatology, so that half holds). Two things hold it back. It overfits: the score against GLORYS on 2021 was best at epoch 3 and stayed worse while the training loss kept falling. And it copies GLORYS's warm bias: +0.35 °C against the floats at 50-200 m (GLORYS +0.34, ridge +0.22); the error around that bias, 1.03 °C, is already smaller than ridge's 1.05 °C.
 
 A saved model is refused once the input scaling has changed (new data in the training years), so fit baselines and networks after the same preparation. `prepare.py` and `train.py` refit the scaling when new data has arrived; `baselines.py` does not.
 
@@ -51,7 +53,7 @@ A saved model is refused once the input scaling has changed (new data in the tra
 Daily operation (`scripts/operate.py`) does not fetch MUR, chlorophyll or ASCAT, so those inputs are masked for recent days. MODIS chlorophyll is published about seven months late; SMOS is very sparse over this ocean.
 
 ### Next, in order
-1. `train.py cnn` once the GPU is free. The Phase 3 bar is at least 10% below climatology at 50-200 m and below ridge, which on today's tables means below 1.07 °C. On 25 December it was waiting in a background task for another program to leave the card (log: `data/logs/train_cnn.log`). When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise. A daily cycle has run cleanly from start to finish.
+1. Get the CNN past Phase 3, which means below 1.073 °C at 50-200 m. Candidates, cheapest first: average two or more seeds (`aquadepth.uncertainty.Ensemble`; Phase 7 needs five anyway); regularise (the CNN has no dropout or input noise); correct the warm bias with floats of the training years, giving ridge the same correction so that the comparison stays fair. When the GPU is busy, set `CUDA_VISIBLE_DEVICES=-1` for `baselines.py`: its neural baseline takes the GPU otherwise.
 2. Run the gates phase by phase (`scripts/reproduce.py --list`), then merge, tick the issue, close the milestone and update the README for each that passes.
 3. Measure the viewer's frame rate, then check it in the container.
 4. `scripts/release.py freeze`, then `test`, then once `sealed --open-sealed`; `paper/build.py`.
