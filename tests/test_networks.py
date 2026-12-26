@@ -9,9 +9,9 @@ import numpy as np
 import pytest
 import torch
 
-from aquadepth import baselines, train
+from aquadepth import baselines, train, uncertainty
 from aquadepth.nets import CNN
-from modelmatch import compare
+from modelmatch import compare, report
 
 SETTINGS = {"width": 16, "blocks": 2, "patch": 12, "batch": 4, "accumulate": 1, "epochs": 4,
             "steps_per_epoch": 40, "lr": 0.004, "gradient_weight": 0.3, "lags": [0]}
@@ -85,14 +85,39 @@ def test_a_stopped_run_resumes_only_while_the_input_scaling_is_the_same(world, c
         assert ("resuming at epoch 2" in lines) is resumes
 
 
+def train_script():
+    spec = importlib.util.spec_from_file_location("train_script", Path(__file__).parents[1] / "scripts" / "train.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+def test_saved_networks_are_scored_with_the_mean_of_their_estimates(world, cubes, monkeypatch):
+    members = [train.GridModel(seed=seed, variant="pair", **SHORT) for seed in (0, 1)]
+    for model in members:
+        model.fit(cubes.train, cubes.train.days(), (cubes.validation, cubes.validation.days()), log=lambda *_: None)
+    day = cubes.validation.days()[30]
+    first, second = (m.anomaly(cubes.validation, day) for m in members)
+    assert not np.allclose(first, second, equal_nan=True)
+    mean = uncertainty.Ensemble(members).anomaly(cubes.validation, day)
+    np.testing.assert_allclose(mean, (first + second) / 2, atol=1e-5)
+
+    script = train_script()
+    monkeypatch.setattr(script.tracking, "log_run", lambda *a, **k: None)
+    monkeypatch.setattr(sys, "argv", ["train.py", "cnn", "--average", "pair_seed0", "pair_seed1"])
+    assert script.main() == 0
+    written = (report.REPORTS / "cnn_average.md").read_text(encoding="utf-8")
+    assert "the mean of the estimates of pair_seed0, pair_seed1" in written
+    for model in members:
+        model.path().unlink()
+
+
 def test_a_saved_network_with_other_input_scaling_is_not_scored_again(world, cubes, monkeypatch, capsys):
     model = train.GridModel(seed=0, variant="stale", **SHORT)
     model.fit(cubes.train, cubes.train.days(), log=lambda *_: None)
     model.settings["fitted_on"]["statistics"] = "older"
     model.save()
-    spec = importlib.util.spec_from_file_location("train_script", Path(__file__).parents[1] / "scripts" / "train.py")
-    script = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(script)
+    script = train_script()
     monkeypatch.setattr(sys, "argv", ["train.py", "cnn", "--no-fit", "--variant", "stale"])
     assert script.main() == 1
     assert "other input scaling" in capsys.readouterr().out

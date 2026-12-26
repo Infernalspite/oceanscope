@@ -24,8 +24,9 @@ FLOOR = 0.05  # degrees C: no interval is claimed to be tighter than this
 MIN_SAMPLES = 40  # fewer calibration values than this and the basin borrows from all basins
 
 
-class Ensemble:
-    """Several models trained alike from different random starts; they disagree where unsure."""
+class Ensemble(baselines.Model):
+    """Several models trained alike from different random starts. Their mean is an estimate of its
+    own, scored like any model; where they disagree, they are unsure."""
 
     name = "ensemble"
     mode = "scaled"
@@ -36,8 +37,15 @@ class Ensemble:
     def cubes(self, years: list[int]) -> data.Cubes:
         return self.members[0].cubes(years)
 
+    def fields(self, cubes: data.Cubes, day) -> np.ndarray:
+        """(member, depth, lat, lon) anomalies."""
+        return np.stack([m.anomaly(cubes, day) for m in self.members])
+
+    def anomaly(self, cubes: data.Cubes, day) -> np.ndarray:
+        return self.fields(cubes, day).mean(axis=0)
+
     def predict(self, cubes: data.Cubes, day) -> tuple:
-        fields = np.stack([m.anomaly(cubes, day) for m in self.members])
+        fields = self.fields(cubes, day)
         centre = fields.mean(axis=0) + cubes.climatology([day])[0]
         half = Z90 * np.maximum(fields.std(axis=0), FLOOR)
         return centre, centre - half, centre + half
