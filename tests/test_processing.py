@@ -82,6 +82,10 @@ def test_profile_rows_are_checked():
     assert pacific is None
 
 
+def test_the_depths_are_read_once():
+    assert profiles.depths() is profiles.depths()
+
+
 def test_impossible_values_are_dropped():
     keep = profiles.plausible(np.array([10.0, 700.0, 700.0]), np.array([29.0, 28.0, 10.0]))
     assert keep.tolist() == [True, False, True]

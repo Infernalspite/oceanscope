@@ -6,6 +6,7 @@ in-situ temperature is converted to potential temperature (TEOS-10), and a depth
 the observations around it are too far apart to interpolate honestly.
 """
 
+import functools
 import hashlib
 import warnings
 from pathlib import Path
@@ -27,6 +28,7 @@ BOX_LAT, BOX_LON = (0.0, 32.0), (40.0, 110.0)
 SCORING_SHARE = 5
 
 
+@functools.cache  # every profile asks several times, and each load reads the settings file again
 def depths() -> tuple[int, ...]:
     return load_domain().depths_m
 
