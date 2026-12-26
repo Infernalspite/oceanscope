@@ -270,8 +270,8 @@ def join_parts(parts: list[Path], path: Path) -> None:
 def save_grid(info: dict, dataset: str, times: list[str], path: Path) -> None:
     """The project area at these time steps, at most STEPS_AT_ONCE of them to a request.
 
-    A request the server still calls too big is halved. A piece that has arrived stays on disk until the
-    whole is written, so a dropped connection costs that piece and not the year."""
+    A request the server still calls too big is halved. A piece that has arrived waits beside the target
+    until the whole is written, so a dropped connection or a stopped run costs only the piece in flight."""
     if len(times) <= STEPS_AT_ONCE:
         query = incois_grid_query(info, times[0], times[-1])
         try:
@@ -283,15 +283,16 @@ def save_grid(info: dict, dataset: str, times: list[str], path: Path) -> None:
         pieces = [times[: len(times) // 2], times[len(times) // 2 :]]
     else:
         pieces = [times[start : start + STEPS_AT_ONCE] for start in range(0, len(times), STEPS_AT_ONCE)]
-    parts = [path.with_name(f"{path.name}{number}") for number in range(1, len(pieces) + 1)]
+    # named by the times it holds, not by the process, so that a later run finds it too
+    parts = [path.with_name(f"{chosen[0]}_{chosen[-1]}.piece".replace(":", "")) for chosen in pieces]
     for part, chosen in zip(parts, pieces, strict=True):
-        if not part.exists():  # an earlier try may have got this far
-            arriving = path.with_name(f"{part.name}.new")
+        if not part.exists():  # an earlier try or run may have got this far
+            arriving = part.with_name(f"{part.name}.{os.getpid()}.part")
             save_grid(info, dataset, chosen, arriving)
             arriving.replace(part)
     join_parts(parts, path)
     for part in parts:
-        part.unlink()
+        part.unlink(missing_ok=True)
 
 
 def incois_jobs() -> list[Job]:

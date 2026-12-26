@@ -190,11 +190,11 @@ def test_a_dropped_connection_costs_one_piece_of_a_long_run(monkeypatch, tmp_pat
 
     monkeypatch.setattr(open_sources, "save", save)
     monkeypatch.setattr(open_sources, "STEPS_AT_ONCE", 3)
-    target = tmp_path / "2012.nc.part"
     with pytest.raises(requests.ConnectionError):
-        open_sources.save_grid(GRID, "some_dataset", DAYS, target)
-    open_sources.save_grid(GRID, "some_dataset", DAYS, target)
+        open_sources.save_grid(GRID, "some_dataset", DAYS, tmp_path / "2012.nc.1.part")
+    later = tmp_path / "2012.nc.2.part"  # a later run has another process number
+    open_sources.save_grid(GRID, "some_dataset", DAYS, later)
     assert asked == [(0, 2), (3, 5), (6, 6), (6, 6)]  # the first two pieces are not asked for again
-    with netCDF4.Dataset(target) as joined:
+    with netCDF4.Dataset(later) as joined:
         assert list(joined["time"][:]) == list(range(7))
-    assert [p.name for p in tmp_path.iterdir()] == ["2012.nc.part"]
+    assert [p.name for p in tmp_path.iterdir()] == ["2012.nc.2.part"]

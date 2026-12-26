@@ -86,7 +86,7 @@ def small_files() -> list[str]:
         state = f"{file.stat().st_size / 1e6:.2f} MB" if file.exists() else "missing"
         lines.append(f"- {name}: {state}")
     for folder in sorted((DATA / "raw" / "incois").glob("*")):
-        files = list(folder.glob("*"))
+        files = [p for p in folder.glob("*") if p.suffix in (".nc", ".csv")]  # not pieces still arriving
         lines.append(f"- INCOIS `{folder.name}`: {len(files)} files")
     return lines
 
